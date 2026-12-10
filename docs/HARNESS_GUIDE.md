@@ -16,7 +16,7 @@ $env:LH_ENABLE_WEB_RESEARCH = "false"
 
 **换真实模型**时，从 [`.env.example`](../.env.example) 创建或编辑本地 `.env`。Z.AI 用 `LLM_BASE_URL=https://api.z.ai/api/anthropic`、`LLM_MODEL=glm-5.3-flash` 和本机 `LLM_API_KEY`，调用 Anthropic Messages。OpenAI 兼容端点使用同名变量走 Chat Completions；原生 Anthropic 模型使用 `ANTHROPIC_API_KEY`。用同一数据目录启动服务，去掉 `--fake` 并保持 `FAKE_PROVIDER=false`。配置文件改动在重启时读取；通过本机设置页修改则立即生效。
 
-**GLM 单次输出预算。** 在实际启动目录的 `.env` 设置 `LH_ANTHROPIC_MAX_TOKENS=131072`，或在「设置 → 模型与 API → 高级：多槽位模型路由 → Anthropic 输出上限」填写同一数值。项目和 Windows 试用版分别读取仓库根目录、`%LOCALAPPDATA%\LearningHarness-Tryout\zai` 下的配置。131,072 是 [GLM-5.3-Flash 的 128K 模型上限](https://docs.z.ai/guides/vlm/glm-5.3-flash)，不是要求写满的长度；模型的推理和最终输出共用它。输入仍按角色、历史和工具结果分开，教学正文与工具动作继续分流。
+**GLM 单次输出预算。** 在实际启动目录的 `.env` 设置 `LH_ANTHROPIC_MAX_TOKENS=131072`，或在「设置 → 模型与 API → 高级：多槽位模型路由 → Anthropic 输出上限」填写同一数值。源码通用入口读取仓库根目录的配置；Classic Windows 单文件版读取 `%LOCALAPPDATA%\LearnHarness-Classic` 下的配置。131,072 是 [GLM-5.3-Flash 的 128K 模型上限](https://docs.z.ai/guides/vlm/glm-5.3-flash)，不是要求写满的长度；模型的推理和最终输出共用它。输入仍按角色、历史和工具结果分开，教学正文与工具动作继续分流。
 
 主模型用于实时执教；设置 `LLM_STRONG_MODEL` 可为备课和评估单独选模型。`LLM_CHEAP_MODEL` 用于侧边答疑、记忆提炼、压缩和联网搜索词生成。廉价或视觉槽位未填时回用主模型；`LLM_VISION_MODEL` 是预留槽位，课堂当前走文字和工具调用。OpenAI 兼容接入要支持流式 Chat Completions（代码会发出 `stream_options.include_usage`），授课与练习还依赖 function tools；仅验证纯文本能聊，不能确认工具链能用。
 

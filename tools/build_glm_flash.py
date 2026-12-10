@@ -23,7 +23,7 @@ def main() -> None:
     if not icon_path.is_file():
         raise SystemExit(f"App icon missing: {icon_path}")
     project_python = repo / ".venv" / "Scripts" / "python.exe"
-    stage = Path(mkdtemp(prefix="learnharness-glm-release-"))
+    stage = Path(mkdtemp(prefix="learnharness-classic-release-"))
     build_env = stage / "venv"
     build_python = build_env / "Scripts" / "python.exe"
     requirements = stage / "requirements.txt"
@@ -57,7 +57,7 @@ def main() -> None:
             "-m", "PyInstaller",
             "--noconfirm",
             "--onefile",
-            "--name", "GLM-5.3-Flash",
+            "--name", "LearnHarness-Classic",
             "--icon", str(icon_path),
             # Keep stdin/stdout for CLI commands without showing a private GUI console.
             "--hide-console", "hide-early",
@@ -83,7 +83,7 @@ def main() -> None:
         env=env,
         check=True,
     )
-    print(stage / "dist" / "GLM-5.3-Flash.exe")
+    print(stage / "dist" / "LearnHarness-Classic.exe")
 
 
 if __name__ == "__main__":

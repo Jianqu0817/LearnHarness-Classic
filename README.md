@@ -1,14 +1,16 @@
-# EducationSys_withAI
+# LearnHarness Classic
 
 面向 18–30 岁成人的、全自动闭环、纯 Prompt 驱动的 **1对1 自适应交互教学系统**（覆盖学科考试、技能实操、论文深读、通识探索四大场景）。
 
 ---
 
-## 从这里试用和接手 Learning Harness
+Classic 保留原版课堂工作台、普通资料上传与检索，不接入知乎 API 或 CLI。Windows 用户可从 [Releases](https://github.com/Jianqu0817/LearnHarness-Classic/releases) 下载单文件程序和离线预览启动器。桌面版默认使用独立的课程库。
+
+## 从这里试用和接手
 
 - **想先看一堂课**：按 [Web 与 Windows 桌面指南](web/README.md) 启动小Z的离线示范课，或连接本机 API 进入真实课堂。示范回放不需要模型密钥。
 - **想接后端或做评测**：[Harness 运行与接口指南](docs/HARNESS_GUIDE.md) 给出 CLI、HTTP/SSE、持久化、续课、练习和离线评测的用法。
-- **想知道这批工作改了什么**：看[变更日志与验收结果](docs/CHANGELOG.md)；审查具体文件时用[逐文件变更清单](docs/records/2026-12-02/files.md)。新版工作台、Windows EXE 与实测证据见 [UI-1／UI-2 交付记录](docs/records/2026-12-02/ui-workbench.md)。
+- **想知道这批工作改了什么**：看[变更日志与验收结果](docs/CHANGELOG.md)；审查具体文件时用[逐文件变更清单](docs/records/2026-12-02/files.md)。原版工作台的设计和实测证据见 [UI-1／UI-2 交付记录](docs/records/2026-12-02/ui-workbench.md)。
 
 ## 必读入口（人类成员 & AI Agent）
 
@@ -39,7 +41,7 @@
 
 ```powershell
 git config --global core.longpaths true
-git clone https://github.com/Jianqu0817/EducationSys_withAI.git
+git clone https://github.com/Jianqu0817/LearnHarness-Classic.git
 ```
 
 *(若日常开发无需拉取 200MB+ 原始 PDF 书籍，可使用 `git clone --filter=blob:none --sparse` 按需检出。)*
