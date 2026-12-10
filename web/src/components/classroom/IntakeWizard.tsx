@@ -1,13 +1,11 @@
 import {useEffect, useLayoutEffect, useRef, useState, type FormEvent} from 'react'
 import {ArrowLeft, BookOpenCheck, Clock3, FileText, Paperclip, Plus, Send} from 'lucide-react'
 import {
-  attachZhihu, createSession, getIntake, prepareIntake, RequestError, sendIntakeMessage, startIntake, uploadGrounding,
-  type ZhihuMaterial,
+  createSession, getIntake, prepareIntake, RequestError, sendIntakeMessage, startIntake, uploadGrounding,
 } from '../../app/connection'
 import type {Catalog, IntakeView, Scenario, TargetDepth} from '../../app/protocol'
 import {submitTextarea} from '../../app/shortcuts'
 import {MarkdownText} from '../MarkdownText'
-import {ZhihuMaterials} from './ZhihuMaterials'
 
 const draftKey = 'lh.intake.course'
 const actions = {
@@ -208,15 +206,6 @@ export function IntakeWizard({choices, persona, scene, busy, onBusy, onEnter}: {
     })
   }
 
-  function addZhihu(material: ZhihuMaterial) {
-    if (!editable || lesson) return
-    void run('upload', async () => {
-      const id = await ensureIntake()
-      try { await attachZhihu(id, material) }
-      finally { await refresh(id) }
-    })
-  }
-
   async function enter(prepared: PreparedLesson) {
     if (!mounted.current) return
     setCreated(prepared)
@@ -385,7 +374,6 @@ export function IntakeWizard({choices, persona, scene, busy, onBusy, onEnter}: {
             addFiles(Array.from(event.target.files ?? []))
             event.target.value = ''
           }}/>
-          <ZhihuMaterials disabled={!editable} onAttach={addZhihu}/>
           {(view?.attached_materials.length ?? 0) > 0 && <ul aria-label="已添加资料">
             {view?.attached_materials.map(item => <li key={item.doc_id} className="inline-actions">
               <FileText/><span style={{overflowWrap:'anywhere'}}>{item.title}</span>

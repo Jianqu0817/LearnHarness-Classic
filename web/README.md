@@ -1,6 +1,6 @@
 # LearnHarness · Web 课堂与 Windows 学习工作台
 
-第一次体验，可打开本地 [Windows 单文件客户端](../dist/GLM-5.3-Flash-WebView.exe)，或用 Vite 在浏览器看「读懂缩放点积注意力」。两种回放都无需模型或 API Key。EXE 不随 Git 克隆；没有本地 EXE 时，可按本文构建。完整的功能变更、截图和验收见 [UI 交付记录](../docs/records/2026-12-02/ui-workbench.md)。
+第一次体验，可从 [Classic Releases](https://github.com/Jianqu0817/LearnHarness-Classic/releases) 下载 Windows 单文件客户端，或在浏览器观看「读懂缩放点积注意力」。要用模拟模型试上课，把 `Start-Offline-Preview.cmd` 与 EXE 放在同一目录后双击启动，不需要模型密钥。
 
 ## 在浏览器看示范课
 
@@ -23,7 +23,7 @@ npm run dev
    .\.venv\Scripts\python.exe -m src.harness.cli serve --host 127.0.0.1 --port 8000
    ```
 
-   已配置 GLM 联网版并想使用同一套模型和课程库时，改用下面的入口。先退出其他正在使用同一数据目录的课堂进程。
+   要使用 Classic 单文件版的独立配置和课程库，改用下面的入口。
 
    ```powershell
    .\.venv\Scripts\python.exe tools\glm_flash_launcher.py serve --host 127.0.0.1 --port 8000
@@ -38,7 +38,7 @@ npm run dev
 
 - **设置 → 外观与舞台**：切换浅色/深色、90%–130% 字号、默认教师和背景。已有课堂保留老师，背景是当前显示偏好；示范设置仅在当前页面生效，换角换景不会改写录好的台词。
 - **设置 → 模型与 API**（本机服务模式）：配置主模型、经济模型、视觉模型、OpenAI 兼容地址、Anthropic 输出上限和对应的 API Key。已保存的 Key 显示为 `****`，留空不变。使用 Z.AI 时选「Z.AI GLM」；已填写的 Key 不必因先填 Key、后改地址而重输。工作台连接本机服务时，示范回放中也能保存 API 和语音配置。模型设置写入后端工作目录的 `.env`，外观设置写入 `<LH_DATA_DIR>/settings.json`。不要把 Key 放进 `VITE_` 变量。
-- 从仓库根目录运行通用入口，默认数据目录是 `.learnharness_data`；[GLM 联网版入口](../tools/glm_flash_launcher.py)的工作目录是 `%LOCALAPPDATA%\LearningHarness-Tryout\zai`，默认数据目录是其 `data` 子目录。已有 `LH_DATA_DIR` 环境配置会影响实际使用的课程库；看不到旧课时，先核对启动入口与数据目录。
+- 从仓库根目录运行通用入口，默认数据目录是 `.learnharness_data`；[Classic 单文件入口](../tools/glm_flash_launcher.py)的工作目录是 `%LOCALAPPDATA%\LearnHarness-Classic`，默认数据目录是其 `data` 子目录。已有 `LH_DATA_DIR` 环境配置会影响实际使用的课程库；看不到旧课时，先核对启动入口与数据目录。
 
 ## 课堂里能做什么
 
@@ -66,7 +66,7 @@ npm --prefix web run build
 .\.venv\Scripts\learnharness.exe desktop --fake
 ```
 
-通用桌面入口去掉 `--fake` 后使用已配置的模型。要沿用 GLM 联网版的模型和课程库，改跑 `.\.venv\Scripts\python.exe tools\glm_flash_launcher.py`；该启动器无参数打开 WebView2，`--legacy-tk` 打开旧 Tk 界面，`serve` 只开 API 服务。要单独预览前端构建，在 `web` 中运行 `npm run preview`；预览只会使用已有构建。
+通用桌面入口去掉 `--fake` 后使用已配置的模型。要沿用 Classic 单文件版的模型和课程库，改跑 `.\.venv\Scripts\python.exe tools\glm_flash_launcher.py`；该启动器无参数打开 WebView2，`--legacy-tk` 打开旧 Tk 界面，`serve` 只开 API 服务。要单独预览前端构建，在 `web` 中运行 `npm run preview`；预览只会使用已有构建。
 
 **需要分发时**，先完成上述前端构建，再从项目根目录用创建 `.venv` 的基础 Python 运行 [打包脚本](../tools/build_glm_flash.py)（需 PATH 上的 `uv`，下例以 Python 3.12 为例）：
 
@@ -74,9 +74,9 @@ npm --prefix web run build
 py -3.12 tools\build_glm_flash.py
 ```
 
-脚本在临时目录新建构建环境，把 Python 入口、当前 `web/dist`、美术资源、Skill 和知识库打包，打印新 `GLM-5.3-Flash.exe` 的路径；不会覆盖仓库已有的 EXE，不打包本机 `.env` 和课程库。交付时以脚本打印的文件为准。
+脚本在临时目录新建构建环境，把 Python 入口、当前 `web/dist`、美术资源、Skill 和知识库打包，打印新 `LearnHarness-Classic.exe` 的路径；不会覆盖仓库已有的 EXE，不打包本机 `.env` 和课程库。交付时以脚本打印的文件为准。
 
-新版截图：[工作台](evidence/ui1-workbench.png) · [沉浸课堂](evidence/immersive-classroom.png) · [课堂选项](evidence/immersive-class-options.png) · [课堂资料抽屉](evidence/ui1-drawer.png)。
+原版工作台截图：[工作台](evidence/ui1-workbench.png) · [沉浸课堂](evidence/immersive-classroom.png) · [课堂选项](evidence/immersive-class-options.png) · [课堂资料抽屉](evidence/ui1-drawer.png)。
 
 ## 替换教师素材，或调整演出
 

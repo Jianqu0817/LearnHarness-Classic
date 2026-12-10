@@ -55,7 +55,7 @@ def run_webview_desktop(runtime: LearningHarnessRuntime) -> None:
             _wait_for_health(url, server_thread)
             webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = False
             webview.create_window(
-                "学习工作台", f"{url}/?desktop=1",
+                "学习工作台 · LearnHarness Classic", f"{url}/?desktop=1",
                 width=1280, height=820, min_size=(900, 620), background_color="#FFFFFF",
             )
             icon_path = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2])) / "art" / "icons" / "xiaoz.ico"

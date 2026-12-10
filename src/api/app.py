@@ -54,7 +54,6 @@ from .routes_pdf import create_pdf_router
 from .routes_personas import create_personas_router
 from .routes_sandbox import create_sandbox_router
 from .routes_audio import create_audio_router
-from .routes_zhihu import create_zhihu_router
 
 
 class CreateSessionRequest(BaseModel):
@@ -408,7 +407,6 @@ def create_app(
         description="AG-UI SSE streaming runtime, 4-layer Learner Memory, and Tier 1 Grounding API.",
     )
     app.state.runtime = rt
-    app.include_router(create_zhihu_router(workspace))
     app.include_router(create_pdf_router(rt))
     app.include_router(create_personas_router(rt, local_guard=_local_settings_request))
     app.include_router(create_sandbox_router(rt), dependencies=[Depends(_local_settings_request)])

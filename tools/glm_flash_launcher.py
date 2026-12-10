@@ -16,7 +16,7 @@ def main() -> None:
 
     # HarnessSettings reads .env from this directory, not from the bundle or launch folder.
     local_app_data = Path(os.getenv("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
-    work_dir = local_app_data / "LearningHarness-Tryout" / "zai"
+    work_dir = local_app_data / "LearnHarness-Classic"
     work_dir.mkdir(parents=True, exist_ok=True)
     os.chdir(work_dir)
     os.environ.setdefault("LH_DATA_DIR", str(work_dir / "data"))

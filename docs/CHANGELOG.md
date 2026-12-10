@@ -1,5 +1,13 @@
 # Learning Harness 变更日志
 
+## [0.3.5] · 2026-12-10 · LearnHarness Classic
+
+- 保留原版课堂工作台、中文资料检索、终端续课挂文件和长课中断恢复。
+- 移除知乎 API、CLI 和开课表单中的专用入口。已有课程里的摘录仍可读取，普通文件上传与联网取材不变。
+- Windows 单文件版默认把配置和课程库存放在 `%LOCALAPPDATA%\LearnHarness-Classic`，与原版分开。离线预览用独立配置，可用模拟模型体验建课和上课。
+
+---
+
 ## [0.3.3] · 2026-12-05 · 课堂交互与公式渲染升级、讲课框缩放及底座可靠性加固
 
 **版本范围：** `feat/p2-harness-core-foundation`（在合入 PR #10 `feat/p3-classroom-ux-math-and-plain-language` 的 `main` 最新基线 `e022c4e` 上，叠加建课访谈、记忆整合、原子配置持久化与白板/证据状态一致性加固）。
