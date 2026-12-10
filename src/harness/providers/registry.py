@@ -48,8 +48,6 @@ class HarnessSettings(BaseSettings):
     minimax_tts_model: str = "speech-2.8-turbo"
     minimax_voice_id: str = ""
     minimax_persona_voice_ids: dict[str, str] = Field(default_factory=dict)
-    zhihu_access_secret: SecretStr = Field(default=SecretStr(""), repr=False, exclude=True)
-    zhihu_cli_path: str = ""
     lh_data_dir: str = ".learnharness_data"
     lh_worker_concurrency: int = 8
     fake_provider: bool = False

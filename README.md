@@ -10,12 +10,6 @@
 - **想接后端或做评测**：[Harness 运行与接口指南](docs/HARNESS_GUIDE.md) 给出 CLI、HTTP/SSE、持久化、续课、练习和离线评测的用法。
 - **想知道这批工作改了什么**：看[变更日志与验收结果](docs/CHANGELOG.md)；审查具体文件时用[逐文件变更清单](docs/records/2026-12-02/files.md)。新版工作台、Windows EXE 与实测证据见 [UI-1／UI-2 交付记录](docs/records/2026-12-02/ui-workbench.md)。
 
-### 把知乎讨论带进原有课堂
-
-打开工作台的「开课」，展开「添加知乎材料」。可用知乎官方 CLI 搜索并选择摘要，也可粘贴原帖链接与自己选取的段落。材料加入当前课程后，按原流程与备课助手沟通或直接开课。课堂资料保留出处、作者和选段，读者可以打开原帖核对。
-
-服务端使用本机已认证的 `zhihu-cli`。自定义安装路径可用 `ZHIHU_CLI_PATH` 指定可执行文件。选择「开放 API」时在服务端配置 `ZHIHU_ACCESS_SECRET`。粘贴原段可以离线添加，授课沿用项目已有的模型设置。[知乎开放平台文档](https://developer.zhihu.com/docs?key=zhihu_cli)
-
 ## 必读入口（人类成员 & AI Agent）
 
 > **所有协作成员的 AI Coding Agent 接入本仓库后，请第一时间阅读根目录的 [AGENTS.md](./AGENTS.md)！**
