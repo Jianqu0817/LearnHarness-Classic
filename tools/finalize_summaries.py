@@ -10,7 +10,7 @@ from pathlib import Path
 
 sys.stdout.reconfigure(encoding="utf-8")
 
-ROOT = Path(r"D:/Hackson")
+ROOT = Path(__file__).resolve().parents[1]
 STG_SUM = ROOT / "staging" / "summaries"
 MAP = ROOT / "knowledge-base" / "_id_mapping.json"
 

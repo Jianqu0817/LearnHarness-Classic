@@ -14,7 +14,7 @@ def main() -> None:
 
         raise SystemExit(run_workspace_helper(sys.argv[1:]))
 
-    # HarnessSettings reads .env from this directory, not from the bundle or launch folder.
+    # Keep relative application data under the workbench, not the bundle or launch folder.
     local_app_data = Path(os.getenv("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
     work_dir = local_app_data / "LearnHarness-Classic"
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -30,7 +30,10 @@ def main() -> None:
 
     # Values explicitly saved in this workbench must win over inherited shell defaults on restart.
     from dotenv import dotenv_values
-    for name in dotenv_values(work_dir / ".env", interpolate=False):
+    from src.harness.providers.registry import default_dotenv_path
+
+    data_dir = Path(os.environ["LH_DATA_DIR"]).resolve()
+    for name in dotenv_values(default_dotenv_path(data_dir), interpolate=False):
         if name.startswith(("LLM_", "MINIMAX_", "ANTHROPIC_")) or name == "LH_ANTHROPIC_MAX_TOKENS":
             os.environ.pop(name, None)
 

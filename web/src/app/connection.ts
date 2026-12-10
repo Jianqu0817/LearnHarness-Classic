@@ -71,7 +71,7 @@ export function uploadGrounding(file: File, target: {course_id:string} | {sessio
   return request<GroundingUpload>('/api/grounding/upload', {method:'POST', body:form})
 }
 
-export type PracticeInput = {source_session_id?:string;topic?:string;learner_id?:string;persona_id?:string}
+export type PracticeInput = {source_session_id?:string;topic?:string;concept_id?:string;learner_id?:string;persona_id?:string}
 export const createPractice = (input: PracticeInput) =>
   request<{session:LiveSession;blueprint:LearnerBlueprint;problem:PracticeProblem}>('/api/sessions/practice', post(input))
 export const nextLesson = (id: string) =>
@@ -132,17 +132,32 @@ export async function readSSE(route:string, signal:AbortSignal, accept:(event:Cl
   opened?.()
   const reader=res.body.pipeThrough(new TextDecoderStream()).getReader()
   let buffer=''
+  function dispatch(frame:string) {
+    const data=frame.split(/\r?\n/).filter(line=>line.startsWith('data:'))
+      .map(line=>line.slice(5).replace(/^ /, '')).join('\n')
+    if (!data.trim()) return
+    let event:ClassroomEvent
+    try {
+      event=JSON.parse(data)
+    } catch {
+      console.warn('Skipped malformed classroom SSE frame.')
+      return
+    }
+    accept(event)
+  }
   try {
     while(true) {
       const {done,value}=await reader.read()
-      if(done) break
+      if(done) {
+        if(buffer.trim()) dispatch(buffer)
+        break
+      }
       buffer+=value
       let separator:RegExpMatchArray|null
       while((separator=buffer.match(/\r?\n\r?\n/))) {
         const frame=buffer.slice(0,separator.index)
         buffer=buffer.slice(separator.index!+separator[0].length)
-        const data=frame.split(/\r?\n/).filter(l=>l.startsWith('data:')).map(l=>l.slice(5).trimStart()).join('\n')
-        if(data) accept(JSON.parse(data))
+        dispatch(frame)
       }
     }
   }finally { reader.releaseLock() }

@@ -103,7 +103,7 @@ export function LessonSummaryCard({
       let id = practiceId
       if (!id) {
         const { session } = await createPractice(weakPoint
-          ? { topic: weakPoint.concept_name, learner_id: learnerId, persona_id: personaId }
+          ? { concept_id: weakPoint.concept_id, learner_id: learnerId, persona_id: personaId }
           : { source_session_id: sessionId })
         id = session.session_id
         setPracticeId(id)

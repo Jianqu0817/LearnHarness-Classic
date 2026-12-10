@@ -144,6 +144,23 @@ def test_upload_rejects_unreadable_or_empty_material_before_persisting(runtime) 
         assert conn.execute("SELECT count(*) FROM source_documents").fetchone() == (0,)
 
 
+def test_local_pdf_citations_render_their_original_revision(runtime, tmp_path) -> None:
+    path = tmp_path / "paper.pdf"
+    path.write_bytes(make_pdf(width=144))
+    original = runtime.grounding.ingest_file(path)
+    path.write_bytes(make_pdf(width=216))
+    revised = runtime.grounding.ingest_file(path)
+    assert revised.doc_id != original.doc_id
+    path.unlink()
+
+    with TestClient(create_app(runtime=runtime)) as client:
+        for document, width in ((original, 144), (revised, 216)):
+            base_url = f"/api/grounding/{document.doc_id}/pdf"
+            meta = client.get(f"{base_url}/meta").raise_for_status().json()
+            assert meta["pages"][0]["width"] == width
+            assert client.get(f"{base_url}/pages/1").raise_for_status().headers["content-type"] == "image/png"
+
+
 def test_large_pdf_raster_stays_within_pixel_budget(runtime) -> None:
     with TestClient(create_app(runtime=runtime)) as client:
         material = client.post("/api/grounding/upload", files={

@@ -215,6 +215,11 @@ class PractitionerAgent:
         concept_ids = list(dict.fromkeys(
             concept for stage in policy_blueprint.stages for concept in stage.target_concepts
         )) or [f"topic:{_compact(session.topic)}"]
+        # A standalone practice with an assigned concept uses the stored concept name as its topic.
+        assigned_name = (
+            blueprint.topic if session.kind == "practice" and not session.practice_source_session_id
+            and blueprint.stages[0].target_concepts else None
+        )
         concluded = [
             problem for problem in self.store.list_practice_problems(session.session_id)
             if problem.status == "concluded"
@@ -240,7 +245,7 @@ class PractitionerAgent:
             raise PracticeProtocolError("新题考点不在本课蓝图内。")
         prompt = sanitize_user_text(proposal.prompt).strip()
         normalized_prompt = _compact(prompt)
-        concept_markers = [_compact(proposal.concept_name), _compact(proposal.concept_id)]
+        concept_markers = [_compact(proposal.concept_name), _compact(proposal.concept_id), _compact(assigned_name or "")]
         solution_markers = [_compact(proposal.hidden_solution), _compact(proposal.hidden_rubric)]
         # A short answer such as x=4 may share a given value or symbol with the problem.
         private_markers = concept_markers + [marker for marker in solution_markers if len(marker) >= 8]
@@ -253,7 +258,7 @@ class PractitionerAgent:
             session_id=session.session_id,
             source_session_id=session.practice_source_session_id,
             learner_id=session.learner_id,
-            **{**proposal.model_dump(), "prompt": prompt},
+            **{**proposal.model_dump(), "prompt": prompt, "concept_name": assigned_name or proposal.concept_name},
         )
 
     async def start(
@@ -264,11 +269,14 @@ class PractitionerAgent:
         provider: LLMProvider,
         model: str,
         turn_id: str | None = None,
+        new_session: bool = False,
     ) -> dict[str, str]:
-        if self._active_record(session):
+        if not new_session and self._active_record(session):
             raise PracticeProtocolError("请先结题，再开新题。")
         problem = await self._propose(session, blueprint, provider=provider, model=model, turn_id=turn_id)
-        if not self.store.open_practice_problem(problem):
+        if new_session:
+            self.store.create_practice_session(session, blueprint, problem)
+        elif not self.store.open_practice_problem(problem):
             raise PracticeProtocolError("请先结题，再开新题。")
         return _public_problem(problem)
 

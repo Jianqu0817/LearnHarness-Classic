@@ -32,7 +32,7 @@ export function ReviewQueue({ learnerId, isDemo, personaId, onOpenSession }: Rev
       let sessionId = practiceSessions[concept.concept_id]
       if (!sessionId) {
         const { session } = await createPractice({
-          topic: concept.concept_name, learner_id: learnerId, persona_id: personaId,
+          concept_id: concept.concept_id, learner_id: learnerId, persona_id: personaId,
         })
         sessionId = session.session_id
         setPracticeSessions(previous => ({ ...previous, [concept.concept_id]: session.session_id }))

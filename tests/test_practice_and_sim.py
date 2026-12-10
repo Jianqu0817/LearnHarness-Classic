@@ -1,13 +1,16 @@
+import asyncio
 import json
 import subprocess
 import sys
 from pathlib import Path
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 
 from src.agents.practitioner import PracticeProtocolError
 from src.api.app import create_app
+from src.harness.models.assessment_report import ProposedMasteryUpdate
 from src.harness.providers.base import LLMResult
 from src.harness.providers.registry import HarnessSettings
 from src.harness.runtime import LearningHarnessRuntime
@@ -25,6 +28,60 @@ async def _turn(runtime, client, session_id, answer):
     return [
         event for event in runtime.jsonl_store.read_events(session_id) if event.turn_id == turn_id
     ]
+
+
+async def test_due_review_updates_the_original_concept_not_a_topic_alias(tmp_path):
+    runtime = _runtime(tmp_path)
+    learner_id = "review-learner"
+    concept_id = "scaled_dot_product_attention"
+    label = "缩放点积注意力的方差"
+    runtime.sqlite_store.apply_gated_mastery_update(
+        learner_id, ProposedMasteryUpdate(
+            concept_id=concept_id, concept_name=label, proposed_status="mastered",
+            evidence_type="independent_solve", evidence_quote="向量维度增加时，原始点积的方差随维度增大。",
+        ), session_id="previous-fixture", now=datetime.now(timezone.utc) - timedelta(days=7),
+    )
+    async with AsyncClient(transport=ASGITransport(app=create_app(runtime=runtime)), base_url="http://test") as client:
+        due = f"/api/learners/{learner_id}/reviews/due"
+        before, = (await client.get(due)).raise_for_status().json()["reviews"]
+        rejected = await client.post("/api/sessions/practice", json={"concept_id": concept_id, "learner_id": "other"})
+        assert rejected.status_code == 422
+        created = (await client.post("/api/sessions/practice", json={
+            "concept_id": before["concept_id"], "learner_id": learner_id,
+        })).raise_for_status().json()
+        sid = created["session"]["session_id"]
+        await _turn(runtime, client, sid, "我猜 4096 这一组会更均匀。")
+        await _turn(runtime, client, sid, "4096 组的各维乘积叠加后，点积方差更大，导致 Softmax 权重集中。")
+        assert (await client.get(due)).raise_for_status().json()["reviews"] == []
+
+    states = runtime.sqlite_store.get_full_learner_state(learner_id).knowledge_states
+    assert list(states) == [concept_id]
+    assert states[concept_id].concept_name == label
+    assert states[concept_id].review_count == before["review_count"] + 1
+    problem = runtime.sqlite_store.get_practice_problem(created["problem"]["problem_id"])
+    assert problem is not None and problem.concept_id == concept_id and problem.outcome == "passed"
+
+
+async def test_failed_first_problem_never_publishes_a_practice_session(tmp_path, monkeypatch):
+    runtime = _runtime(tmp_path)
+    entered, released = asyncio.Event(), asyncio.Event()
+
+    async def no_problem(**kwargs):
+        entered.set()
+        await released.wait()
+        return LLMResult()
+
+    monkeypatch.setattr(runtime.registry._fake, "complete", no_problem)
+    async with AsyncClient(transport=ASGITransport(app=create_app(runtime=runtime)), base_url="http://test") as client:
+        creation = asyncio.create_task(client.post("/api/sessions/practice", json={"topic": "有效的练习主题"}))
+        try:
+            await asyncio.wait_for(entered.wait(), 2)
+            assert (await client.get("/api/sessions")).raise_for_status().json()["sessions"] == []
+        finally:
+            released.set()
+            response = await creation
+        assert response.status_code == 502
+        assert (await client.get("/api/sessions")).raise_for_status().json()["sessions"] == []
 
 
 async def test_practice_rejects_early_or_cross_session_actions_and_never_projects_hidden_answers(tmp_path, monkeypatch):

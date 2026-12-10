@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from functools import wraps
 from pathlib import Path
-from typing import Any, AsyncIterator, Literal
+from typing import Any, AsyncGenerator, AsyncIterator, Literal
 
 import httpx
 from pydantic import ValidationError
@@ -323,7 +323,15 @@ class BackgroundJobManager:
 
     def _enqueue_job(self, job: JobRecord) -> None:
         runner = self._run_assessment_job if job.job_type == "assess" else self._run_memory_job
-        self._tasks[job.job_id] = asyncio.create_task(runner(job.job_id, job.session_id))
+        task = asyncio.create_task(runner(job.job_id, job.session_id))
+        self._tasks[job.job_id] = task
+        task.add_done_callback(lambda _task: self._tasks.pop(job.job_id, None))
+
+    async def aclose(self) -> None:
+        tasks = tuple(self._tasks.values())
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
     @property
     def has_pending_jobs(self) -> bool:
@@ -632,6 +640,15 @@ class LearningHarnessRuntime:
             emit_fn=self._emit_event,
         )
         self._recover_interrupted_turns()
+
+    async def aclose(self) -> None:
+        try:
+            await asyncio.gather(
+                self.jobs.aclose(),
+                *(self.abort_turn(session_id) for session_id in tuple(self._active_turns)),
+            )
+        finally:
+            await self.registry.aclose()
 
     @property
     def generation_busy(self) -> bool:
@@ -1003,9 +1020,11 @@ class LearningHarnessRuntime:
     @_generation_operation
     async def create_practice_session(
         self, *, source_session_id: str | None = None, topic: str = "",
-        learner_id: str = "default_learner", persona_id: str = DEFAULT_PERSONA,
+        learner_id: str = "default_learner", persona_id: str = DEFAULT_PERSONA, concept_id: str | None = None,
     ) -> tuple[SessionState, LessonBlueprint, dict[str, str]]:
         if source_session_id:
+            if concept_id is not None:
+                raise LessonProgressError("请选择来源课堂或指定知识点，不能同时指定。")
             source, source_bp = self.get_session(source_session_id)
             if source.kind != "teaching":
                 raise LessonProgressError("请从授课会话开始关联练习。")
@@ -1013,6 +1032,12 @@ class LearningHarnessRuntime:
             scenario, scene_id, doc_ids = source.scenario, source.scene_id, source.source_doc_ids
             contract = source_bp.contract
         else:
+            if concept_id is not None:
+                learner = self.sqlite_store.get_full_learner_state(learner_id, create_if_missing=False)
+                target = learner.knowledge_states.get(concept_id)
+                if target is None:
+                    raise LessonProgressError("找不到当前学习者的知识点。")
+                topic = target.concept_name
             if not topic.strip():
                 raise LessonProgressError("练习需要一个主题或来源课堂。")
             self.personas.check_choice(persona_id, DEFAULT_SCENE)
@@ -1020,7 +1045,7 @@ class LearningHarnessRuntime:
             contract = LearningContract(target_depth=profile.target_depth, practice_preference=profile.practice_preference)
             scenario, scene_id, doc_ids = "skill", DEFAULT_SCENE, []
         stage = StageSpec(stage_id="practice", title="变式练习", objective="独立作答，根据评语修订。",
-                          exit_criteria="以自己的作答说明思路。")
+                          exit_criteria="以自己的作答说明思路。", target_concepts=[concept_id] if concept_id else [])
         blueprint = LessonBlueprint(blueprint_id=f"bp_{uuid.uuid4().hex}", topic=topic, scenario=scenario,
                                     contract=contract, source_doc_ids=doc_ids, stages=[stage])
         session = SessionState(
@@ -1029,10 +1054,8 @@ class LearningHarnessRuntime:
             source_doc_ids=doc_ids, persona_id=persona_id, scene_id=scene_id,
             practice_source_session_id=source_session_id,
         )
-        self.sqlite_store.save_blueprint(blueprint, session_id=session.session_id)
-        self.sqlite_store.save_session(session)
         provider, model = self.registry.get_provider(ModelSlot.STRONG)
-        problem = await self.practitioner.start(session, blueprint, provider=provider, model=model)
+        problem = await self.practitioner.start(session, blueprint, provider=provider, model=model, new_session=True)
         session, _ = self.get_session(session.session_id)
         self.jsonl_store.save_meta(session)
         self._show_practice_problem(session, None, problem)
@@ -1190,7 +1213,7 @@ class LearningHarnessRuntime:
         after_seq: int = 0,
         stop_on_terminal: bool = True,
         include_internal: bool = False,
-    ) -> AsyncIterator[UIEvent]:
+    ) -> AsyncGenerator[UIEvent, None]:
         """Replay then stream learner events; opt in to diagnostics for local inspection."""
         queue: asyncio.Queue[UIEvent] = asyncio.Queue()
         self._subscribers.setdefault(session_id, set()).add(queue)
@@ -1225,6 +1248,8 @@ class LearningHarnessRuntime:
             subs = self._subscribers.get(session_id)
             if subs is not None:
                 subs.discard(queue)
+                if not subs:
+                    self._subscribers.pop(session_id, None)
 
     def _teacher_tools(self, session: SessionState, blueprint: LessonBlueprint) -> list[ToolDefinition]:
         tools = list(teacher_tools_for_sources(self.grounding, session.source_doc_ids))

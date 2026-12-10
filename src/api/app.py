@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -17,11 +18,12 @@ from pathlib import Path
 from shutil import copy2
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from time import perf_counter
-from typing import Any, AsyncIterator, Literal
+from typing import Any, AsyncGenerator, AsyncIterator, Literal
 from urllib.parse import urlsplit
 from uuid import uuid4
 
 from dotenv import set_key
+from anyio import CancelScope
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse, Response, StreamingResponse
@@ -30,6 +32,7 @@ from openai import APIStatusError as OpenAIStatusError
 from openai.types.chat import ChatCompletion
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 from pypdf.errors import PyPdfError
+from starlette.types import Send
 
 from ..agents.designer import BlueprintCompilationError, CoursePlanExhaustedError
 from ..agents.intake import IntakeDecisionError
@@ -40,6 +43,7 @@ from ..grounding.research import ResearchUnavailableError
 from ..harness.course_workspace import OPENING, CourseNotFoundError, CourseStateError, CourseWorkspace
 from ..harness.models.learner_state import InsightCategory
 from ..harness.models.lesson_blueprint import ControlMode, PracticePreference, ScenarioType, TargetDepth
+from ..harness.models.ui_events import UIEvent
 from ..harness.output_filter import sanitize_user_text
 from ..harness.personas import DEFAULT_PERSONA, DEFAULT_SCENE, PresentationChoiceError
 from ..harness.projection import learner_blueprint, project_view
@@ -73,6 +77,7 @@ class CreateSessionRequest(BaseModel):
 class CreatePracticeRequest(BaseModel):
     source_session_id: str | None = None
     topic: str = ""
+    concept_id: str | None = None
     learner_id: str = "default_learner"
     persona_id: str = DEFAULT_PERSONA
 
@@ -307,6 +312,51 @@ def _local_settings_request(request: Request) -> None:
         raise HTTPException(403, "请从本机工作台管理设置。")
 
 
+_SSE_HEARTBEAT_SECONDS = 15.0
+
+
+class _SSEStreamResponse(StreamingResponse):
+    def __init__(self, events: AsyncGenerator[UIEvent, None]) -> None:
+        self._encoded = self._encode(events)
+        super().__init__(
+            self._encoded, media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
+    async def stream_response(self, send: Send) -> None:
+        try:
+            await super().stream_response(send)
+        finally:
+            # If sending a frame fails, the generator is still suspended at its yield.
+            with CancelScope(shield=True):
+                await self._encoded.aclose()
+
+    @staticmethod
+    async def _encode(events: AsyncGenerator[UIEvent, None]) -> AsyncGenerator[str, None]:
+        pending = None
+        try:
+            while True:
+                if pending is None:
+                    pending = asyncio.create_task(anext(events))
+                ready, _ = await asyncio.wait((pending,), timeout=_SSE_HEARTBEAT_SECONDS)
+                if not ready:
+                    # Do not cancel the pending read: that would close the subscription.
+                    yield ": keep-alive\n\n"
+                    continue
+                try:
+                    event = pending.result()
+                except StopAsyncIteration:
+                    break
+                pending = None
+                yield f"id: {event.seq}\nevent: {event.type}\ndata: {event.model_dump_json()}\n\n"
+        finally:
+            # Starlette can cancel the response inside an AnyIO cancel scope on disconnect.
+            with CancelScope(shield=True):
+                if pending is not None:
+                    pending.cancel()
+                    await asyncio.gather(pending, return_exceptions=True)
+                await events.aclose()
+
 def _replace_settings_files(staged_files: list[tuple[Path, Path]]) -> None:
     """Publish staged settings together, restoring earlier replacements on failure."""
     backups: dict[Path, Path | None] = {}
@@ -398,7 +448,10 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         rt.jobs.reconcile_pending_jobs()
-        yield
+        try:
+            yield
+        finally:
+            await rt.aclose()
 
     app = FastAPI(
         lifespan=lifespan,
@@ -443,7 +496,7 @@ def create_app(
         logging.getLogger(logger_name).addFilter(_log_outside_llm_probe)
 
     preferences_file = rt.data_dir / "settings.json"
-    dotenv_file = Path.cwd() / ".env"
+    dotenv_file = rt.settings.dotenv_path
 
     def read_preferences() -> PresentationSettings:
         if not preferences_file.is_file():
@@ -511,65 +564,70 @@ def create_app(
         model_updates = {
             key: updates[key] for key in (*_MODEL_SETTINGS, *_KEY_SETTINGS, "fake_provider") if key in updates
         }
-        if patch.fake_provider is False:
-            candidate = ProviderRegistry(rt.settings.model_copy(update=model_updates))
-            try:
-                # Resolve the live teacher and all model slots; never send a probe or inference request.
-                candidate.get_fast_provider()
-                for slot in ModelSlot:
-                    candidate.get_provider(slot)
-            except ProviderConfigError:
-                raise HTTPException(422, "无法启用真实模型，请先配置模型及对应服务的 API Key。") from None
-
-        # Validation, persistence and switching do not yield to another settings request or turn.
-        if patch.fake_provider is not None and patch.fake_provider != rt.registry.force_fake and rt.generation_busy:
-            raise HTTPException(409, "正在生成课程、回复或处理后台任务，请等待完成后再切换模型模式。")
-
+        candidate = None
         try:
-            with ExitStack() as staging:
-                staged_files: list[tuple[Path, Path]] = []
-                if model_updates:
-                    staging_dir = staging.enter_context(TemporaryDirectory(
-                        dir=dotenv_file.parent, ignore_cleanup_errors=True,
-                    ))
-                    staged_env = Path(staging_dir) / dotenv_file.name
-                    if dotenv_file.is_file():
-                        copy2(dotenv_file, staged_env)
-                    for key, value in model_updates.items():
-                        clearing = key in _KEY_SETTINGS and updates.get(f"clear_{key}")
-                        if clearing:
-                            persisted = '""'
-                        elif key in _KEY_SETTINGS:
-                            persisted = value.get_secret_value()
-                        elif key == "minimax_persona_voice_ids":
-                            value = {persona: voice.strip() for persona, voice in value.items() if voice.strip()}
-                            model_updates[key] = value
-                            persisted = json.dumps(value, ensure_ascii=False)
-                        elif key == "fake_provider":
-                            persisted = str(value).lower()
-                        else:
-                            persisted = str(value)
-                        set_key(staged_env, key.upper(), persisted, quote_mode="never" if clearing else "always", encoding="utf-8")
-                    staged_files.append((staged_env, dotenv_file))
-                if prefs:
-                    fields = updated.model_fields_set | {"theme", "font_scale", "default_persona_id", "default_scene_id"}
-                    preferences_staging = staging.enter_context(TemporaryDirectory(
-                        dir=preferences_file.parent, ignore_cleanup_errors=True,
-                    ))
-                    with NamedTemporaryFile(
-                        mode="w", encoding="utf-8", dir=preferences_staging, suffix=".tmp", delete=False,
-                    ) as temporary:
-                        temporary.write(updated.model_dump_json(include=fields, indent=2) + "\n")
-                    staged_files.append((Path(temporary.name), preferences_file))
-                _replace_settings_files(staged_files)
-        except OSError:
-            raise HTTPException(500, "无法写入本机设置。") from None
-        # Shared runtime settings and registry change only after every file is committed.
-        for key, value in model_updates.items():
-            setattr(rt.settings, key, value)
-        if "fake_provider" in model_updates:
-            rt.registry.force_fake = rt.settings.fake_provider
-        return settings_view()
+            if patch.fake_provider is False:
+                candidate = ProviderRegistry(rt.settings.model_copy(update=model_updates))
+                try:
+                    # Resolve the live teacher and all model slots; never send a probe or inference request.
+                    candidate.get_fast_provider()
+                    for slot in ModelSlot:
+                        candidate.get_provider(slot)
+                except ProviderConfigError:
+                    raise HTTPException(422, "无法启用真实模型，请先配置模型及对应服务的 API Key。") from None
+
+            # The busy check, persistence and mode switch run without yielding to another turn.
+            if patch.fake_provider is not None and patch.fake_provider != rt.registry.force_fake and rt.generation_busy:
+                raise HTTPException(409, "正在生成课程、回复或处理后台任务，请等待完成后再切换模型模式。")
+
+            try:
+                with ExitStack() as staging:
+                    staged_files: list[tuple[Path, Path]] = []
+                    if model_updates:
+                        staging_dir = staging.enter_context(TemporaryDirectory(
+                            dir=dotenv_file.parent, ignore_cleanup_errors=True,
+                        ))
+                        staged_env = Path(staging_dir) / dotenv_file.name
+                        if dotenv_file.is_file():
+                            copy2(dotenv_file, staged_env)
+                        for key, value in model_updates.items():
+                            clearing = key in _KEY_SETTINGS and updates.get(f"clear_{key}")
+                            if clearing:
+                                persisted = '""'
+                            elif key in _KEY_SETTINGS:
+                                persisted = value.get_secret_value()
+                            elif key == "minimax_persona_voice_ids":
+                                value = {persona: voice.strip() for persona, voice in value.items() if voice.strip()}
+                                model_updates[key] = value
+                                persisted = json.dumps(value, ensure_ascii=False)
+                            elif key == "fake_provider":
+                                persisted = str(value).lower()
+                            else:
+                                persisted = str(value)
+                            set_key(staged_env, key.upper(), persisted, quote_mode="never" if clearing else "always", encoding="utf-8")
+                        staged_files.append((staged_env, dotenv_file))
+                    if prefs:
+                        fields = updated.model_fields_set | {"theme", "font_scale", "default_persona_id", "default_scene_id"}
+                        preferences_staging = staging.enter_context(TemporaryDirectory(
+                            dir=preferences_file.parent, ignore_cleanup_errors=True,
+                        ))
+                        with NamedTemporaryFile(
+                            mode="w", encoding="utf-8", dir=preferences_staging, suffix=".tmp", delete=False,
+                        ) as temporary:
+                            temporary.write(updated.model_dump_json(include=fields, indent=2) + "\n")
+                        staged_files.append((Path(temporary.name), preferences_file))
+                    _replace_settings_files(staged_files)
+            except OSError:
+                raise HTTPException(500, "无法写入本机设置。") from None
+            # Shared runtime settings and registry change only after every file is committed.
+            for key, value in model_updates.items():
+                setattr(rt.settings, key, value)
+            if "fake_provider" in model_updates:
+                rt.registry.force_fake = rt.settings.fake_provider
+            return settings_view()
+        finally:
+            if candidate is not None:
+                await candidate.aclose()
 
     @app.post("/api/settings/test-llm")
     async def test_llm_connection(request: Request) -> dict[str, Any]:
@@ -807,13 +865,9 @@ def create_app(
         except SessionNotFoundError:
             raise HTTPException(status_code=404, detail=f"Session '{session_id}' not found")
 
-        async def event_gen():
-            async for ev in rt.subscribe_stream(
-                session_id, after_seq=after_seq, stop_on_terminal=stop_on_terminal, include_internal=include_internal
-            ):
-                yield f"id: {ev.seq}\nevent: {ev.type}\ndata: {ev.model_dump_json()}\n\n"
-
-        return StreamingResponse(event_gen(), media_type="text/event-stream")
+        return _SSEStreamResponse(rt.subscribe_stream(
+            session_id, after_seq=after_seq, stop_on_terminal=stop_on_terminal, include_internal=include_internal,
+        ))
 
     @app.post("/api/sessions/{session_id}/abort")
     async def abort_turn(session_id: str) -> dict[str, Any]:
@@ -942,7 +996,7 @@ def create_app(
         return dossier.model_dump(mode="json")
 
     # -------- Tier 1 Grounding --------
-    @app.post("/api/grounding/ingest")
+    @app.post("/api/grounding/ingest", dependencies=[Depends(_local_settings_request)])
     async def ingest_grounding(req: GroundingIngestRequest) -> dict[str, Any]:
         try:
             if req.file_path:
@@ -986,9 +1040,9 @@ def create_app(
         try:
             if target_id:
                 # attach resolves the target and holds the course edit lock before ingesting.
-                doc = target_workspace.attach(target_id, path, title=title)
+                doc = target_workspace.attach(target_id, path, title=title, managed=True)
             else:
-                doc = rt.grounding.ingest_file(path, title=title, require_text=True)
+                doc = rt.grounding.ingest_file(path, title=title, require_text=True, managed=True)
         except CourseNotFoundError as exc:
             path.unlink(missing_ok=True)
             raise HTTPException(404, str(exc)) from exc
@@ -1016,11 +1070,7 @@ def create_app(
     # -------- Frontend Parallel Mock Stream --------
     @app.get("/api/mock/stream")
     async def mock_stream(delay_ms: int = Query(default=60, ge=0, le=1000)) -> StreamingResponse:
-        async def gen():
-            async for ev in stream_mock_paper_events(delay_sec=delay_ms / 1000.0):
-                yield f"id: {ev.seq}\nevent: {ev.type}\ndata: {ev.model_dump_json()}\n\n"
-
-        return StreamingResponse(gen(), media_type="text/event-stream")
+        return _SSEStreamResponse(stream_mock_paper_events(delay_sec=delay_ms / 1000.0))
 
     # Register the build and persona overrides after every API route.
     web_root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2])) / "web"

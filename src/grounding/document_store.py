@@ -6,17 +6,19 @@ import hashlib
 import json
 import re
 import unicodedata
+from io import BytesIO, TextIOWrapper
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any, Literal
 from uuid import NAMESPACE_URL, uuid5
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from pypdf import PdfReader
 
 from ..harness.storage.sqlite_store import SQLiteStore
 
 
-SourceKind = Literal["arxiv", "openalex", "web", "zhihu"]
+SourceKind = Literal["arxiv", "openalex", "web"]
 SourceForm = Literal["excerpt", "summary"]
 
 
@@ -63,10 +65,13 @@ class GroundingDocument(BaseModel):
     source_form: SourceForm | None = None
     author: str | None = None
 
-    @property
-    def zhihu_attribution(self) -> str:
-        kind = "知乎搜索摘要" if self.source_form == "summary" else "读者提供的知乎摘录"
-        return f"{kind} · {self.author}" if self.author else kind
+    @field_validator("source_kind", mode="before")
+    @classmethod
+    def normalize_legacy_source_kind(cls, value: str | None) -> str | None:
+        # Keep old documents readable without rewriting stored metadata or anchors.
+        if isinstance(value, str) and value not in ("arxiv", "openalex", "web"):
+            return "web"
+        return value
 
 
 class SensitivePathError(PermissionError):
@@ -152,10 +157,6 @@ class GroundingService:
         paragraphs = self._split_paragraphs(text)
         if doc_id:
             resolved_id = doc_id
-        elif source_kind == "zhihu":
-            # A pasted passage and an indexed summary can have the same text but different provenance.
-            identity = json.dumps([source_url, source_form, title, author, text], ensure_ascii=False)
-            resolved_id = f"doc_{uuid5(NAMESPACE_URL, identity).hex}"
         elif source_url:
             # Separate public revisions from both other URLs and Tier 1 uploads.
             revision = uuid5(NAMESPACE_URL, "\n".join((source_url, text)))
@@ -196,17 +197,28 @@ class GroundingService:
 
     def ingest_file(
         self, file_path: str | Path, *, title: str | None = None, require_text: bool = False,
+        managed: bool = False,
     ) -> GroundingDocument:
+        """Snapshot a local file unless the caller already owns an immutable stored copy."""
         safe_path = SensitivePathGuard.check_path(file_path)
         if not safe_path.exists():
             raise FileNotFoundError(f"Grounding file not found: {safe_path}")
 
-        doc_id = f"doc_{hashlib.sha256(str(safe_path).encode('utf-8')).hexdigest()[:10]}"
         doc_title = title or safe_path.name
+        path_key = str(safe_path).encode("utf-8")
+        if managed:
+            doc_id = f"doc_{hashlib.sha256(path_key).hexdigest()[:10]}"
+            data = None
+        else:
+            data = safe_path.read_bytes()
+            revision = hashlib.sha256(path_key + b"\0")
+            revision.update(data)
+            doc_id = f"doc_{revision.hexdigest()}"
+        is_pdf = safe_path.suffix.lower() == ".pdf"
         chunks: list[GroundingChunk] = []
 
-        if safe_path.suffix.lower() == ".pdf":
-            reader = PdfReader(str(safe_path))
+        if is_pdf:
+            reader = PdfReader(str(safe_path) if data is None else BytesIO(data))
             for page_idx, page in enumerate(reader.pages, start=1):
                 page_text = page.extract_text() or ""
                 for c_idx, para in enumerate(self._split_paragraphs(page_text), start=1):
@@ -220,7 +232,11 @@ class GroundingService:
                         )
                     )
         else:
-            raw_text = safe_path.read_text(encoding="utf-8", errors="replace")
+            if data is None:
+                raw_text = safe_path.read_text(encoding="utf-8", errors="replace")
+            else:
+                with TextIOWrapper(BytesIO(data), encoding="utf-8", errors="replace") as source:
+                    raw_text = source.read()
             for c_idx, para in enumerate(self._split_paragraphs(raw_text), start=1):
                 chunks.append(
                     GroundingChunk(
@@ -233,14 +249,32 @@ class GroundingService:
                 )
 
         if require_text and not chunks:
-            if safe_path.suffix.lower() == ".pdf":
+            if is_pdf:
                 raise EmptyMaterialError("没有读到文字。扫描版 PDF 可先转为可复制的文字再添加。")
             raise EmptyMaterialError("没有读到文字，请添加非空的文本材料。")
+
+        stored_path = safe_path
+        if data is not None:
+            snapshots = self.grounding_dir.resolve() / "files"
+            snapshots.mkdir(exist_ok=True)
+            stored_path = snapshots / f"{doc_id}{safe_path.suffix.lower()}"
+            if not stored_path.is_file():
+                with NamedTemporaryFile(dir=snapshots, delete=False) as temp:
+                    staged = Path(temp.name)
+                    try:
+                        temp.write(data)
+                        temp.close()
+                        staged.replace(stored_path)
+                    finally:
+                        staged.unlink(missing_ok=True)
+            # Another import of the same revision must not change the old title or anchors.
+            if existing := self.get_document(doc_id):
+                return existing
 
         doc = GroundingDocument(
             doc_id=doc_id,
             title=doc_title,
-            source_path=str(safe_path),
+            source_path=str(stored_path),
             chunks=chunks,
         )
         return self._save_doc(doc)
@@ -286,9 +320,12 @@ class GroundingService:
             doc = documents[chunk.doc_id]
             kind = "用户材料"
             if doc.source_url:
-                kind = "论文摘要" if doc.source_kind in {"arxiv", "openalex"} else "网页正文摘录"
-            if doc.source_kind == "zhihu":
-                kind = doc.zhihu_attribution
+                if doc.source_kind in {"arxiv", "openalex"}:
+                    kind = "论文摘要"
+                else:
+                    kind = "网页摘要" if doc.source_form == "summary" else "网页正文摘录"
+                    if doc.author:
+                        kind += f" · {doc.author}"
             date_label = "页面日期" if doc.source_kind == "web" else "发布"
             date = f"{date_label} {doc.published_at}" if doc.published_at else "发布日期未知"
             if doc.retrieved_at:

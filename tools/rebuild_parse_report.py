@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.stdout.reconfigure(encoding="utf-8")
 
-PRE = Path(r"D:/Hackson/preprocessed")
+PRE = Path(__file__).resolve().parents[1] / "preprocessed"
 
 
 def book_rows():

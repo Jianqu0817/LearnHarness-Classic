@@ -988,16 +988,18 @@ class SQLiteStore:
     # -------- Blueprints / Sessions / Reports / Jobs / Usage / Grounding --------
     def save_blueprint(self, blueprint: LessonBlueprint, *, session_id: str | None = None) -> None:
         with self._conn() as conn:
-            conn.execute(
-                """
-                INSERT INTO blueprints (blueprint_id, session_id, data_json, created_at)
-                VALUES (?, ?, ?, ?)
-                ON CONFLICT(blueprint_id) DO UPDATE SET
-                    session_id=excluded.session_id,
-                    data_json=excluded.data_json
-                """,
-                (blueprint.blueprint_id, session_id, blueprint.model_dump_json(), _utc_iso()),
-            )
+            self._write_blueprint(conn, blueprint, session_id)
+
+    @staticmethod
+    def _write_blueprint(conn: sqlite3.Connection, blueprint: LessonBlueprint, session_id: str | None) -> None:
+        conn.execute(
+            """
+            INSERT INTO blueprints (blueprint_id, session_id, data_json, created_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(blueprint_id) DO UPDATE SET session_id=excluded.session_id, data_json=excluded.data_json
+            """,
+            (blueprint.blueprint_id, session_id, blueprint.model_dump_json(), _utc_iso()),
+        )
 
     def get_blueprint(self, blueprint_id: str) -> LessonBlueprint | None:
         with self._conn() as conn:
@@ -1106,25 +1108,24 @@ class SQLiteStore:
 
     def save_session(self, session: SessionState) -> None:
         with self._conn() as conn:
-            conn.execute(
-                """
-                INSERT INTO sessions (session_id, learner_id, blueprint_id, topic, scenario, data_json, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(session_id) DO UPDATE SET
-                    blueprint_id=excluded.blueprint_id,
-                    data_json=excluded.data_json,
-                    updated_at=excluded.updated_at
-                """,
-                (
-                    session.session_id,
-                    session.learner_id,
-                    session.blueprint_id,
-                    session.topic,
-                    session.scenario,
-                    session.model_dump_json(),
-                    _utc_iso(session.updated_at),
-                ),
-            )
+            self._write_session(conn, session)
+
+    @staticmethod
+    def _write_session(conn: sqlite3.Connection, session: SessionState) -> None:
+        conn.execute(
+            """
+            INSERT INTO sessions (session_id, learner_id, blueprint_id, topic, scenario, data_json, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(session_id) DO UPDATE SET
+                blueprint_id=excluded.blueprint_id,
+                data_json=excluded.data_json,
+                updated_at=excluded.updated_at
+            """,
+            (
+                session.session_id, session.learner_id, session.blueprint_id,
+                session.topic, session.scenario, session.model_dump_json(), _utc_iso(session.updated_at),
+            ),
+        )
 
     def get_session(self, session_id: str) -> SessionState | None:
         with self._conn() as conn:
@@ -1222,6 +1223,16 @@ class SQLiteStore:
             self._write_practice_problem(conn, problem)
             self._set_practice_session_problem(conn, session, problem.problem_id)
         return True
+
+    def create_practice_session(
+        self, session: SessionState, blueprint: LessonBlueprint, problem: PracticeProblem,
+    ) -> None:
+        """Publish a new session only once its first problem is ready."""
+        session_with_problem = session.model_copy(update={"active_problem_id": problem.problem_id})
+        with self._conn() as conn:
+            self._write_blueprint(conn, blueprint, session.session_id)
+            self._write_session(conn, session_with_problem)
+            self._write_practice_problem(conn, problem)
 
     def save_practice_problem(self, problem: PracticeProblem) -> None:
         with self._conn() as conn:

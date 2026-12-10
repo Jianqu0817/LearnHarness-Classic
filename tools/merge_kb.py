@@ -17,7 +17,7 @@ import yaml
 
 sys.stdout.reconfigure(encoding="utf-8")
 
-ROOT = Path(r"D:/Hackson")
+ROOT = Path(__file__).resolve().parents[1]
 STG = ROOT / "staging"
 KB = ROOT / "knowledge-base"
 

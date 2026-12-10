@@ -8,6 +8,7 @@ import json
 import keyword
 import math
 import operator
+import ntpath
 import os
 import secrets
 import stat
@@ -330,7 +331,9 @@ def _has_windows_alias(parts: tuple[str, ...]) -> bool:
     if os.name != "nt":
         return False
     return any(
-        part.endswith((" ", ".")) or PureWindowsPath(part).is_reserved()
+        part.endswith((" ", ".")) or (
+            ntpath.isreserved(part) if hasattr(ntpath, "isreserved") else PureWindowsPath(part).is_reserved()
+        )
         or any(char in '<>:"|?*' or ord(char) < 32 for char in part)
         for part in parts
     )

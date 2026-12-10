@@ -98,8 +98,6 @@ export function SourceReader({current, sources, docs, visible, onAsk, onAskRegio
     </select>}
     <header className="source-heading">
       {tier && <span className="badge">{tierLabels[tier] ?? tier}</span>}
-      {activeDoc?.source_kind === 'zhihu' && <span>{activeDoc.source_form === 'summary' ? '知乎搜索摘要' : '知乎原帖摘录'}
-        {activeDoc.author && ' · ' + activeDoc.author}</span>}
       {!showPdf && <h3>{entries.get(docId)}</h3>}
       {url && /^https?:\/\//i.test(url) && (nativeWindow ? <>
         <button className="button" onClick={() => {

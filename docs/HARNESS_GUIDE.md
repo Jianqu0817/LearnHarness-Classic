@@ -16,7 +16,7 @@ $env:LH_ENABLE_WEB_RESEARCH = "false"
 
 **换真实模型**时，从 [`.env.example`](../.env.example) 创建或编辑本地 `.env`。Z.AI 用 `LLM_BASE_URL=https://api.z.ai/api/anthropic`、`LLM_MODEL=glm-5.3-flash` 和本机 `LLM_API_KEY`，调用 Anthropic Messages。OpenAI 兼容端点使用同名变量走 Chat Completions；原生 Anthropic 模型使用 `ANTHROPIC_API_KEY`。用同一数据目录启动服务，去掉 `--fake` 并保持 `FAKE_PROVIDER=false`。配置文件改动在重启时读取；通过本机设置页修改则立即生效。
 
-**GLM 单次输出预算。** 在实际启动目录的 `.env` 设置 `LH_ANTHROPIC_MAX_TOKENS=131072`，或在「设置 → 模型与 API → 高级：多槽位模型路由 → Anthropic 输出上限」填写同一数值。源码通用入口读取仓库根目录的配置；Classic Windows 单文件版读取 `%LOCALAPPDATA%\LearnHarness-Classic` 下的配置。131,072 是 [GLM-5.3-Flash 的 128K 模型上限](https://docs.z.ai/guides/vlm/glm-5.3-flash)，不是要求写满的长度；模型的推理和最终输出共用它。输入仍按角色、历史和工具结果分开，教学正文与工具动作继续分流。
+**GLM 单次输出预算。** 在实际使用的 `.env` 设置 `LH_ANTHROPIC_MAX_TOKENS=131072`，或在「设置 → 模型与 API → 高级：多槽位模型路由 → Anthropic 输出上限」填写同一数值。源码入口优先读取启动目录已有的 `.env`，否则使用仓库根目录；Classic Windows 单文件版优先使用数据目录的 `.env`（默认 `%LOCALAPPDATA%\LearnHarness-Classic\data\.env`），没有这个文件时继续使用工作台根目录已有的旧配置。131,072 是 [GLM-5.3-Flash 的 128K 模型上限](https://docs.z.ai/guides/vlm/glm-5.3-flash)，不是要求写满的长度；模型的推理和最终输出共用它。输入仍按角色、历史和工具结果分开，教学正文与工具动作继续分流。
 
 主模型用于实时执教；设置 `LLM_STRONG_MODEL` 可为备课和评估单独选模型。`LLM_CHEAP_MODEL` 用于侧边答疑、记忆提炼、压缩和联网搜索词生成。廉价或视觉槽位未填时回用主模型；`LLM_VISION_MODEL` 是预留槽位，课堂当前走文字和工具调用。OpenAI 兼容接入要支持流式 Chat Completions（代码会发出 `stream_options.include_usage`），授课与练习还依赖 function tools；仅验证纯文本能聊，不能确认工具链能用。
 
@@ -24,6 +24,7 @@ $env:LH_ENABLE_WEB_RESEARCH = "false"
 
 - **直接开一节课。** 运行 `& $lh chat --fake --topic "缩放点积注意力" --scenario paper`，或从 Web 表单、`POST /api/sessions` 直接建课。终端的 `--file <路径>` 或课中的 `/attach <路径>` 可挂 PDF、Markdown、TXT；扫描版 PDF 需先取得可复制的文字。输入问题或答案继续课堂，`/sessions` 查找会话，`/resume <session_id>` 切换；重开终端可用 `chat --resume <session_id>`，保持原数据目录与运行模式。
 - **先访谈再备课。** 在 Web 或桌面端选择「新建或继续课堂」，和教研员聊清想学什么、现有材料与起点。可以添加 PDF、Markdown 或 TXT；补充需求或材料后要重新确认。点击「一键备课开讲」后才创建课堂，沿用设置中的老师和场景。恢复课程继续使用该课保存的选择。
+- **更新本地资料。** 修改文件后重新导入会创建新版本。新的本地路径导入会保留文件快照，旧课继续引用导入时的版本；升级前已导入的 PDF 仍使用原有路径，不会自动补建快照。
 - **接着学。** 完成一轮实际作答后运行 `/assess`，终端会等独立评估和记忆提炼。再运行 `/next-lesson` 进入新会话，读本次调整；它也会在没有最新评估时自行发起课后任务。下一节从最新的授课会话开，先结束正在生成的回合；大纲耗尽时停止。用 `/due` 看当前主题到期项，已到期的概念会进入下一课的开场回忆。
 - **练习与作业。** 从终端运行 `& $lh practice --fake --from-session <授课会话ID>`，也可指定 `--topic` 独立开练，或用 `practice --resume <练习会话ID>` 接续。先独立作答，收到只评不解的反馈后提交修订，结题才看参考解法；想继续时再发一条消息开变式。结题后 `/homework` 领取作业，授课会话也可直接领取。偏好 `dual_track`（默认）或 `homework_pack` 返回 15/60 分钟双轨题，`oral_teachback` 返回 3 分钟复述与费曼卡，`practice_session` 或 `none` 不生成作业；`none` 只允许用于概览深度。练习会话有未结题目时先结题；练习结题已单独记录证据，不走 `/assess`。
 

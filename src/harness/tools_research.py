@@ -85,7 +85,9 @@ def ingest_paper_pdf(
                 staging.unlink(missing_ok=True)
     importer = _PublicPaperIngest(grounding, str(target), target.host == "arxiv.org")
     try:
-        return importer.ingest_file(path, title=title or target.path.rsplit("/", 1)[-1] or target.host, require_text=True)
+        return importer.ingest_file(
+            path, title=title or target.path.rsplit("/", 1)[-1] or target.host, require_text=True, managed=True,
+        )
     except EmptyMaterialError:
         path.unlink(missing_ok=True)
         raise

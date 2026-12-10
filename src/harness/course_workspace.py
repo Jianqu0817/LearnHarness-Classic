@@ -143,9 +143,7 @@ class CourseWorkspace:
                     "doc_id": doc.doc_id, "title": doc.title, "chunk_count": len(doc.chunks),
                 })
                 if doc.source_url:
-                    kind = "学术或官方来源" if doc.tier == "tier2" else "网页参考"
-                    if doc.source_kind == "zhihu":
-                        kind = doc.zhihu_attribution
+                    kind = "学术或官方来源" if doc.tier == "tier2" and doc.source_kind != "web" else "网页参考"
                     references.append(f"· {doc.title}（{kind}，{doc.published_at or '发布日期未知'}）\n{doc.source_url}")
         if references:
             offset = len(draft.history) if draft else 0
@@ -229,18 +227,18 @@ class CourseWorkspace:
             await events.aclose()
 
     def attach(
-        self, course_id: str, file_path: str | Path, *, title: str | None = None,
+        self, course_id: str, file_path: str | Path, *, title: str | None = None, managed: bool = False,
     ) -> GroundingDocument:
         def ingest() -> GroundingDocument:
             path = Path(file_path)
             if path.suffix.casefold() not in (".txt", ".md", ".pdf"):
                 raise ValueError("请选择 PDF、Markdown 或 TXT 材料。")
-            return self.runtime.grounding.ingest_file(path, title=title, require_text=True)
+            return self.runtime.grounding.ingest_file(path, title=title, require_text=True, managed=managed)
 
         return self.attach_material(course_id, ingest)
 
     def attach_material(self, course_id: str, ingest: Callable[[], GroundingDocument]) -> GroundingDocument:
-        """Resolve and lock the course before importing either a file or an online excerpt."""
+        """Resolve and lock the course before storing material."""
         with self._editing(course_id):
             draft, session = self._load(course_id)
             doc = ingest()
@@ -254,8 +252,6 @@ class CourseWorkspace:
                 assert draft is not None
                 if doc.doc_id not in draft.source_doc_ids:
                     draft.source_doc_ids.append(doc.doc_id)
-                elif doc.source_kind == "zhihu":
-                    return doc  # A retried import must not invalidate an already approved draft.
                 if draft.ready:
                     draft.history.append({"role": "assistant", "content":
                         f"已添加《{doc.title}》。想重点看哪一部分，还是按刚才的目标来？"})

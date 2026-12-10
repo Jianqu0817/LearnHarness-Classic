@@ -11,14 +11,15 @@
  7. 笔记文件包含6段式关键节 + 卡片清单节
 输出: 控制台汇总 + json 结果(可选)
 """
-import json
+import argparse
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 import yaml
 
-sys.stdout.reconfigure(encoding="utf-8")
+REPO_ROOT = Path(__file__).resolve().parents[1]
 
 REQUIRED_FIELDS = ["card_id", "title", "target_role", "category", "scenarios",
                    "mastery_level", "source", "source_type", "tags", "index_summary"]
@@ -36,6 +37,7 @@ MOD_RE = re.compile(r"###\s*[1234]\.?\s")
 
 def parse_card(path: Path):
     issues = []
+    warnings = []
     text = path.read_text(encoding="utf-8")
     m = FM_RE.match(text)
     if not m:
@@ -73,7 +75,7 @@ def parse_card(path: Path):
     if core_len < 180 or core_len > 1000:
         issues.append(f"正文长度异常: {core_len}字符")
     elif core_len > 800:
-        issues.append(f"WARN 正文偏长: {core_len}字符")
+        warnings.append(f"正文偏长: {core_len}字符")
     if fm.get("target_role") == "teacher":
         if "Bad" not in body or "Good" not in body:
             issues.append("teacher卡缺 Good/Bad 示范")
@@ -83,17 +85,18 @@ def parse_card(path: Path):
         issues.append(f"card_id({cid}) 与文件名({path.stem})前缀不一致")
     return {"file": path.name, "card_id": cid, "category": fm.get("category"),
             "role": fm.get("target_role"), "chars": core_len,
-            "goodbad": ("Good" in body and "Bad" in body), "issues": issues}
+            "goodbad": ("Good" in body and "Bad" in body), "issues": issues, "warnings": warnings}
 
 
-def main():
-    which = "staging"
-    if "--dir" in sys.argv:
-        which = sys.argv[sys.argv.index("--dir") + 1]
-    base = Path(r"D:/Hackson") / which / "cards"
-    files = sorted(base.glob("*.md"))
-    if not files and which == "knowledge-base":
-        files = sorted((Path(r"D:/Hackson") / which).glob("0*/*.md"))
+def main() -> int:
+    parser = argparse.ArgumentParser(description="校验知识库或暂存目录的教学卡片")
+    parser.add_argument("--dir", type=Path, default=Path("knowledge-base"))
+    base = REPO_ROOT / parser.parse_args().dir
+    cards_dir = base / "cards"
+    if base.name == "knowledge-base" or not cards_dir.is_dir():
+        files = sorted(base.glob("0*/*.md"))
+    else:
+        files = sorted(cards_dir.glob("*.md"))
     results = [parse_card(p) for p in files]
     bad = [r for r in results if r.get("issues")]
     teacher_cards = [r for r in results if r.get("role") == "teacher"]
@@ -101,14 +104,14 @@ def main():
     print(f"目录: {base}")
     print(f"卡片总数: {len(results)}")
     print(f"问题卡片: {len(bad)}")
+    print(f"正文偏长提醒: {sum(bool(result.get('warnings')) for result in results)}")
     for r in bad:
         print(f"  - {r['file']}: {'; '.join(r['issues'])}")
     if teacher_cards:
         print(f"teacher卡: {len(teacher_cards)}, 含Good/Bad: {len(gb_ok)} ({100*len(gb_ok)//len(teacher_cards)}%)")
-    from collections import Counter
     print("分类分布:", dict(Counter(r.get("category") for r in results)))
     # 笔记检查
-    sbase = Path(r"D:/Hackson") / which / "summaries"
+    sbase = base / "summaries"
     if sbase.exists():
         pat_list = re.compile(r"卡片\s*ID\s*清单")
         for p in sorted(sbase.glob("*.md")):
@@ -124,8 +127,17 @@ def main():
                 missing.append("卡片ID清单")
             if missing:
                 print(f"笔记 {p.name}: 缺节 {missing}")
-    print("校验完成")
+    if not results:
+        print("校验失败：没有找到卡片。", file=sys.stderr)
+        return 1
+    if bad:
+        print(f"校验失败：{len(bad)} 张卡片有问题。", file=sys.stderr)
+        return 1
+    print("校验通过")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+    sys.exit(main())

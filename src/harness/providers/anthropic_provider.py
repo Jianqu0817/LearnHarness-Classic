@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import suppress
 from typing import Any, AsyncIterator
 
 from anthropic import AsyncAnthropic
@@ -21,6 +22,10 @@ class AnthropicProvider(LLMProvider):
         self.max_tokens = max_tokens
         self._client = AsyncAnthropic(api_key=api_key, base_url=base_url)
 
+    async def aclose(self) -> None:
+        with suppress(AttributeError, RuntimeError, TypeError):
+            await self._client.close()
+
     async def stream(
         self,
         *,
@@ -36,18 +41,16 @@ class AnthropicProvider(LLMProvider):
             if m.role == "system":
                 system_parts.append(m.content)
             elif m.role == "tool":
-                anth_msgs.append(
-                    {
-                        "role": "user",
-                        "content": [
-                            {
-                                "type": "tool_result",
-                                "tool_use_id": m.tool_call_id or "tool_0",
-                                "content": m.content,
-                            }
-                        ],
-                    }
-                )
+                result = {
+                    "type": "tool_result",
+                    "tool_use_id": m.tool_call_id or "tool_0",
+                    "content": m.content,
+                }
+                previous = anth_msgs[-1] if anth_msgs else None
+                if previous and previous["role"] == "user" and isinstance(previous["content"], list):
+                    previous["content"].append(result)
+                else:
+                    anth_msgs.append({"role": "user", "content": [result]})
             elif m.role == "assistant" and m.tool_calls:
                 blocks: list[dict[str, Any]] = []
                 if m.content:

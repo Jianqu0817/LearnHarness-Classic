@@ -23,7 +23,7 @@ cv2.setNumThreads(2)
 
 sys.stdout.reconfigure(encoding="utf-8")
 
-ROOT = Path(r"D:/Hackson")
+ROOT = Path(__file__).resolve().parents[1]
 DPI = 200
 
 

@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 sys.stdout.reconfigure(encoding="utf-8")
-ROOT = Path(r"D:/Hackson")
+ROOT = Path(__file__).resolve().parents[1]
 
 v1 = json.loads((ROOT / "knowledge-base" / "_id_mapping_v1.json").read_text(encoding="utf-8"))
 v2 = json.loads((ROOT / "knowledge-base" / "_id_mapping.json").read_text(encoding="utf-8"))

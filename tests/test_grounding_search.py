@@ -1,5 +1,6 @@
 """Regression tests for natural-language material search and source references."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -42,24 +43,50 @@ def test_questions_retrieve_the_answer_paragraph_from_course_materials(grounding
         assert answer in excerpt
 
 
+def test_reimporting_an_edited_file_keeps_old_document_and_anchors(grounding: GroundingService, tmp_path: Path) -> None:
+    source = tmp_path / "notes.txt"
+    source.write_text("First version of the notes.", encoding="utf-8")
+    first = grounding.ingest_file(source)
+    assert grounding.ingest_file(source) == first
+
+    source.write_text("Revised version of the notes.", encoding="utf-8")
+    second = grounding.ingest_file(source)
+    assert second.doc_id != first.doc_id
+    assert second.chunks[0].anchor_id != first.chunks[0].anchor_id
+    assert grounding.get_document(first.doc_id) == first
+    assert grounding.search_chunks([first.doc_id], "First version") == first.chunks
+    assert grounding.search_chunks([second.doc_id], "Revised version") == second.chunks
+
+
 def test_chinese_matches_keep_tier_priority_and_cite_original_source(grounding: GroundingService) -> None:
     unrelated = grounding.ingest_text(title="使用说明", text="应该如何操作？")
     primary = grounding.ingest_text(title="观测记录", text="扉页\n\n⾼⼭样本共五组。")
-    zhihu = grounding.ingest_text(
-        title="讨论摘录", text="高山气温观测记录。", tier="tier2", source_kind="zhihu",
-        source_form="excerpt", author="小林", source_url="https://www.zhihu.com/question/123/answer/456",
+    legacy_url = "https://www.zhihu.com/question/123/answer/456"
+    legacy = {
+        "doc_id": "doc_legacy", "title": "讨论摘录", "tier": "tier2", "source_kind": "zhihu",
+        "source_form": "excerpt", "author": "小林", "source_url": legacy_url,
+        "chunks": [{"doc_id": "doc_legacy", "anchor_id": "doc_legacy#p1:c1", "page": 1,
+                    "chunk_index": 1, "text": "高山气温观测记录。"}],
+    }
+    payload = json.dumps(legacy, ensure_ascii=False)
+    (grounding.grounding_dir / "doc_legacy.json").write_text(payload, encoding="utf-8")
+    old_document = grounding.get_document("doc_legacy")
+    assert old_document is not None and old_document.source_kind == "web"
+    grounding.sqlite_store.save_source_document(
+        doc_id="doc_legacy", title=legacy["title"], source_path=None, tier="tier2", chunk_count=1, data_json=payload,
     )
+    assert grounding.get_document("doc_legacy") == old_document
     web = grounding.ingest_text(title="参考资料", text="高山气温观测记录包括海拔。", tier="tier3")
-    ids = [web.doc_id, zhihu.doc_id, unrelated.doc_id, primary.doc_id]
+    ids = [web.doc_id, old_document.doc_id, unrelated.doc_id, primary.doc_id]
     question = "高山气温应该如何观测？"
-    expected = [primary.chunks[1], zhihu.chunks[0], web.chunks[0]]
+    expected = [primary.chunks[1], old_document.chunks[0], web.chunks[0]]
     assert grounding.search_chunks(ids, question) == expected
     assert grounding.search_chunks(ids, question, limit=1) == expected[:1]
     assert grounding.search_chunks(ids, "如何？", limit=1) == [unrelated.chunks[0]]
     excerpt = grounding.format_excerpts_for_prompt(ids, question).splitlines()
     assert f"[{expected[0].anchor_id}] ⾼⼭样本共五组。" in excerpt[0]
     assert excerpt[1] == (
-        f"（tier2 · 读者提供的知乎摘录 · 小林 · 发布日期未知 · {zhihu.source_url}） "
+        f"（tier2 · 网页正文摘录 · 小林 · 发布日期未知 · {legacy_url}） "
         f"[{expected[1].anchor_id}] {expected[1].text}"
     )
 

@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.stdout.reconfigure(encoding="utf-8")
 
-ROOT = Path(r"D:/Hackson")
+ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "Hackson_知识库V1.1_协作包_2026-11-30.zip"
 
 # (源路径, zip内路径前缀) — 目录整体打包；文件单列
