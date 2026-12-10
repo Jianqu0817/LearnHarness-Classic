@@ -9,7 +9,7 @@
 
 .pdf-vision__header h3 {
   font-size: var(--text-ui-lg);
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
@@ -47,6 +47,7 @@
   border-radius: var(--radius-sm);
   background: transparent;
   color: inherit;
+  transition: background-color var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
 }
 
 .pdf-vision__tools button,
@@ -162,7 +163,7 @@
   background: var(--color-surface);
   border: var(--line-thin) solid var(--color-border);
   border-radius: var(--radius-md);
-  box-shadow: var(--shadow-paper);
+  box-shadow: var(--shadow-float);
 }
 
 .pdf-vision__region-actions button {
@@ -173,7 +174,7 @@
 .pdf-vision__region-actions button:first-child {
   background: var(--color-accent-soft);
   color: var(--color-accent-ink);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .pdf-vision__side-reference {
@@ -201,10 +202,14 @@
   padding: 0;
   max-inline-size: 100%;
   overflow: hidden;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background: var(--color-surface-light);
+  box-shadow: var(--shadow-xs);
+  transition: box-shadow var(--dur-base) var(--ease-out-expo);
   cursor: zoom-in;
 }
+
+.pdf-figure__preview:hover { box-shadow: var(--shadow-md); }
 
 .pdf-figure__preview img {
   display: block;
@@ -256,7 +261,7 @@
   border-radius: var(--radius-paper);
   color: var(--color-ink);
   background: var(--color-surface);
-  box-shadow: var(--shadow-paper);
+  box-shadow: var(--shadow-float);
 }
 
 .pdf-figure__lightbox::backdrop {

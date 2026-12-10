@@ -84,7 +84,7 @@
   align-items: center;
   gap: var(--space-2);
   font-size: var(--text-ui-xs);
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: .12em;
 }
 
@@ -301,8 +301,8 @@
   background: linear-gradient(145deg, var(--board-surface), var(--board-depth));
 }
 .galgame-stage .blackboard[data-variant="chalk"]:has(.blackboard__ledge) .blackboard__frame {
-  border: var(--space-1) solid color-mix(in srgb, var(--stage-warm-metal) 80%, var(--stage-warm-metal-light));
   padding: 0;
+  box-shadow: var(--board-shadow-inset);
 }
 .galgame-stage .blackboard:has(.blackboard__ledge) .blackboard__surface {
   min-height: 0;
@@ -315,15 +315,20 @@
   margin-inline-end: calc(var(--cast-span) + var(--space-2));
   box-shadow: var(--line-thin) 0 0 var(--board-rule);
 }
-.galgame-stage[data-setting="illustrated"] .blackboard:has(.blackboard__ledge) {
+.galgame-stage[data-setting="illustrated"] .blackboard[data-variant="chalk"] {
   background: var(--chalk-surface);
-  border-color: var(--stage-light-border);
+  border: 2px solid color-mix(in srgb, var(--stage-warm-metal) 80%, var(--stage-warm-metal-light));
+  box-shadow: var(--shadow-md);
 }
 .galgame-stage[data-setting="illustrated"] .blackboard :is(.blackboard__toolbar, .blackboard__pagination) {
-  background: color-mix(in srgb, var(--chalk-depth) 82%, var(--chalk-surface));
+  background: color-mix(in srgb, var(--chalk-depth) 88%, transparent);
+  backdrop-filter: blur(10px);
   color: var(--stage-light-ink);
   border-color: var(--chalk-rule);
   min-height: var(--control-md);
+}
+.galgame-stage[data-setting="illustrated"] .blackboard__toolbar {
+  border-radius: calc(var(--radius-lg) - 2px) calc(var(--radius-lg) - 2px) 0 0;
 }
 .galgame-stage[data-setting="illustrated"] .blackboard :is(.blackboard__heading svg, .blackboard__download,
   .blackboard__arrows, .blackboard__page, .blackboard__page-num) { color: var(--stage-light-muted); }
@@ -331,7 +336,7 @@
 .galgame-stage[data-setting="illustrated"] .blackboard :is(.blackboard__focus[aria-pressed="true"], .blackboard__page[aria-current="page"]) {
   color: var(--stage-light-ink);
   background: var(--chalk-diagram-fill);
-  border-color: var(--chalk-rule);
+  border-color: color-mix(in srgb, var(--chalk-emphasis) 38%, var(--chalk-rule));
 }
 
 .galgame-stage .blackboard__ledge {
@@ -345,16 +350,22 @@
   --dock-muted: var(--color-ink-soft);
   --dock-glass: color-mix(in srgb, var(--color-surface) 84%, transparent);
   --dock-line: color-mix(in srgb, var(--color-ink) 20%, transparent);
-  --dock-highlight: color-mix(in srgb, var(--color-accent-soft) 76%, transparent);
+  --dock-highlight: var(--color-accent-soft);
+  --dock-action: var(--color-accent-ink);
+  --dock-action-bg: color-mix(in srgb, var(--color-accent) 14%, var(--color-surface));
+  --dock-glint: var(--color-hairline-highlight);
   display: grid;
   gap: var(--space-1);
 }
 .galgame-stage[data-setting="illustrated"] .galgame-stage__dock {
   --dock-ink: var(--stage-light-ink);
   --dock-muted: var(--stage-light-muted);
-  --dock-glass: rgb(20 30 28 / 68%);
+  --dock-glass: rgb(20 30 28 / 76%);
   --dock-line: rgb(255 248 235 / 24%);
   --dock-highlight: rgb(250 237 215 / 15%);
+  --dock-action: var(--chalk-emphasis);
+  --dock-action-bg: color-mix(in srgb, var(--chalk-emphasis) 14%, var(--chalk-depth));
+  --dock-glint: rgb(255 248 235 / 14%);
 }
 .galgame-stage__response {
   display: flex;
@@ -364,15 +375,25 @@
 }
 .galgame-stage__composer { position: relative; flex: 1 1 auto; min-width: 0; }
 .galgame-stage__composer .composer {
-  padding: 1px var(--space-1);
-  gap: var(--space-1);
-  border-radius: var(--radius-md);
+  padding: 1px var(--space-2) 1px var(--space-3);
+  border-radius: 14px;
   border-color: var(--dock-line);
   color: var(--dock-ink);
   background: var(--dock-glass);
-  backdrop-filter: blur(var(--stage-glass-blur));
+  backdrop-filter: blur(var(--stage-glass-blur)) saturate(125%);
+  box-shadow: inset 0 1px 0 var(--dock-glint), var(--shadow-md);
 }
-.galgame-stage__composer .composer:focus-within { border-color: var(--color-focus); }
+.galgame-stage__composer .composer:focus-within {
+  border-color: var(--color-focus);
+  box-shadow: inset 0 1px 0 var(--dock-glint), var(--shadow-md), var(--shadow-focus);
+}
+.galgame-stage[data-setting="illustrated"] .composer .composer-stop {
+  --color-danger: #fca5a5;
+  --color-danger-soft: rgb(248 113 113 / 16%);
+}
+.galgame-stage[data-setting="illustrated"] .composer .composer-stop:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-danger) 20%, var(--chalk-depth));
+}
 .galgame-stage__composer .composer textarea {
   background: transparent;
   color: inherit;

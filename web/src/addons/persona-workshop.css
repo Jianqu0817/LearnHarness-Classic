@@ -3,7 +3,7 @@ dialog.modal-shell:has(.persona-workshop) {
   padding: 0;
   border-radius: var(--radius-paper);
   background: var(--color-surface);
-  box-shadow: var(--shadow-paper);
+  box-shadow: var(--shadow-float);
 }
 
 .persona-workshop {
@@ -40,7 +40,12 @@ dialog.modal-shell:has(.persona-workshop) {
   line-height: 1.35;
   cursor: pointer;
 }
-.persona-workshop button:enabled:hover { background: var(--color-canvas); }
+.persona-workshop button {
+  transition: background-color var(--dur-fast) var(--ease-standard), border-color var(--dur-fast) var(--ease-standard),
+    transform var(--dur-fast) var(--ease-spring);
+}
+.persona-workshop button:enabled:hover { background: var(--color-canvas); border-color: var(--color-border-strong); }
+.persona-workshop button:enabled:active { transform: scale(.975); }
 .persona-workshop button:disabled { opacity: .55; cursor: default; }
 
 .persona-workshop :is(button, input, textarea):focus-visible,
@@ -48,15 +53,16 @@ dialog.modal-shell:has(.persona-workshop) {
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
+.persona-workshop :is(input, textarea):focus-visible { box-shadow: var(--shadow-focus); }
 
 .persona-workshop button.persona-workshop__icon { border-color: transparent; padding: var(--space-2); }
 .persona-workshop button.persona-workshop__primary {
-  border-color: var(--color-accent-ink);
-  background: var(--color-accent-ink);
-  color: var(--color-surface);
-  font-weight: 650;
+  border-color: transparent;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-weight: 600;
 }
-.persona-workshop button.persona-workshop__primary:enabled:hover { background: var(--color-accent); }
+.persona-workshop button.persona-workshop__primary:enabled:hover { background: var(--color-accent-hover); }
 .persona-workshop button.persona-workshop__danger { color: var(--color-danger); }
 
 .persona-workshop__tabs {
@@ -76,7 +82,7 @@ dialog.modal-shell:has(.persona-workshop) {
 .persona-workshop__tabs button[aria-pressed="true"] {
   border-block-end-color: var(--color-accent);
   color: var(--color-accent-ink);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .persona-workshop__notice,

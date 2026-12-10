@@ -1,15 +1,38 @@
 .classroom-start {
   display:grid; align-content:center; gap:var(--space-6); min-height:100%;
   padding:clamp(var(--space-4),4vw,var(--space-12)); border-radius:var(--radius-paper);
-  background:var(--color-canvas); color:var(--color-ink);
+  background: radial-gradient(ellipse 75% 50% at 50% 0%, var(--color-accent-softer), transparent 70%), var(--color-canvas);
+  color: var(--color-ink);
 }
 .classroom-start__intro {display:grid;justify-items:start;gap:var(--space-2)}
-.classroom-start h2 {font:700 var(--text-ui-2xl)/1.3 var(--font-reading)}
+.classroom-start h2 {font:700 clamp(var(--text-ui-2xl), 4vw, calc(var(--space-11) * var(--font-scale)))/1.2 var(--font-reading); letter-spacing:-.025em}
 .classroom-start__intro p {color:var(--color-ink-soft)}
-.classroom-start__intro .inline-actions {margin-top:var(--space-2)}
+.classroom-start__intro .inline-actions { margin-top: var(--space-3); }
+.classroom-start__intro :is(.button, .primary) { height: var(--space-9); padding-inline: var(--space-3); }
 .classroom-start__recent {display:grid;gap:var(--space-1);max-width:32rem}
 .classroom-start__recent h3 {font-size:var(--text-ui-sm);color:var(--color-ink-soft);margin-bottom:var(--space-1)}
-.button.session-list-button {justify-content:flex-start;min-height:var(--control-md);height:auto;padding-block:var(--space-2);text-align:start}
+.button.session-list-button {
+  justify-content: flex-start;
+  min-height: var(--control-md);
+  height: auto;
+  padding: var(--space-3) 14px;
+  border-radius: var(--radius-md);
+  text-align: start;
+}
+.button.session-list-button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  background: var(--color-surface-elevated);
+  box-shadow: var(--shadow-sm);
+}
+.button.session-list-button:active:not(:disabled) { transform: scale(.975); }
+.session-list-button > svg:last-child {
+  color: var(--color-ink-soft);
+  transition: color var(--dur-fast) var(--ease-standard), transform var(--dur-base) var(--ease-out-expo);
+}
+.session-list-button:hover:not(:disabled) > svg:last-child {
+  color: var(--color-accent);
+  transform: translateX(3px);
+}
 .session-list-label {display:grid;flex:1;min-width:0;gap:var(--space-1);line-height:1.3;white-space:normal;overflow-wrap:anywhere}
 .session-list-label small {display:flex;flex-wrap:wrap;column-gap:var(--space-2);row-gap:var(--space-1);font-weight:400}
 .session-list-label small > * {white-space:nowrap}
@@ -21,7 +44,7 @@
 .summary-history {margin-top:var(--space-4)}
 .lesson-options__body, .lesson-options__guide {display:grid;gap:var(--space-4);min-width:0}
 .lesson-options__guide {gap:var(--space-2)}
-.lesson-options__guide h3 {font-weight:650}
+.lesson-options__guide h3 {font-weight:600}
 .lesson-options .lesson-actions {margin:0}
 .lesson-options .lesson-actions > :first-child {flex-basis:100%}
 .lesson-options .lesson-actions > .button {margin-inline-start:0}
@@ -45,13 +68,14 @@
   flex-wrap: wrap;
   gap: var(--space-2);
 }
-.studio-continue { padding-block-start: var(--space-2); }
+.studio-continue { padding-block-start: var(--space-3); }
+.studio-continue :is(.primary, .button) { border-radius: var(--radius-pill); padding-inline: var(--space-3); }
 .classroom-tool-progress {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-pill);
   background: var(--color-accent-soft);
   color: var(--color-accent-ink);
   font-size: var(--text-ui-sm);
@@ -65,8 +89,16 @@
   background: currentColor;
   flex: none;
 }
-.classroom-tool-progress[data-status="done"] { background: var(--color-canvas); color: var(--color-ink-soft); }
-.classroom-tool-progress[data-status="error"] { background: var(--color-canvas); color: var(--color-danger); }
+.classroom-tool-progress:not([data-status]), .classroom-tool-progress[data-status="running"] {
+  box-shadow: inset 0 0 0 var(--line-thin) var(--color-accent-ring);
+}
+.classroom-tool-progress:not([data-status])::before, .classroom-tool-progress[data-status="running"]::before {
+  animation: lh-dot-pulse var(--dur-slow) var(--ease-out-expo);
+}
+@keyframes lh-dot-pulse { from { transform: scale(.55); opacity: .45; } }
+.classroom-tool-progress[data-status="done"] { background: var(--color-success-soft); color: var(--color-ink); }
+.classroom-tool-progress[data-status="done"]::before { color: var(--color-success); }
+.classroom-tool-progress[data-status="error"] { background: var(--color-danger-soft); color: var(--color-danger); }
 /* Keep the stage almost edge to edge, without taking navigation away. */
 .workbench[data-immersive="true"] { --active-sidebar-width: var(--space-12); position: relative; }
 .workbench[data-immersive="true"] .topbar,
@@ -80,7 +112,9 @@
   inset: var(--topbar-height) auto 0 0;
   z-index: 12;
   inline-size: min(var(--sidebar-width), 74vw);
-  box-shadow: var(--shadow-paper);
+  background: color-mix(in srgb, var(--color-canvas) 88%, transparent);
+  backdrop-filter: blur(16px);
+  box-shadow: var(--shadow-float);
 }
 .workbench[data-immersive="true"]:not(.nav-collapsed) .sidebar :is(.nav-label, .nav-heading) { display: block; }
 .workbench[data-immersive="true"]:not(.nav-collapsed) .sidebar .nav-item { justify-content: flex-start; }

@@ -436,8 +436,12 @@ export default function App() {
     }
   }
 
-  const status = demo ? '示范回放' : connecting ? '连接中' : room.running ? '老师正在回复' :
-    settings.fake_provider ? '模拟模型' : people ? '本机服务' : '未连接'
+  const connectionState = demo ? 'demo' : connecting ? 'connecting' : room.running ? 'running' :
+    settings.fake_provider ? 'mock' : people ? 'idle' : 'offline'
+  const status = {
+    demo:'示范回放', connecting:'连接中', running:'老师正在回复',
+    mock:'模拟模型', idle:'本机服务', offline:'未连接',
+  }[connectionState]
   const busy = sending || room.running
   const problem = practice ? snapshot?.problem : null
   const visibleCard = practice
@@ -517,7 +521,7 @@ export default function App() {
         <button className="button" aria-label="沉浸课堂" title="沉浸课堂" aria-pressed={view === 'classroom' && stage} onClick={() => selectLayout('stage')}><Clapperboard/><span>沉浸课堂</span></button>
       </nav>
       <div className="topbar-actions">
-        <span className="connection-label"><i/>{status}</span>
+        <span className="connection-label" data-state={connectionState}><i aria-hidden="true"/>{status}</span>
         {showLessonOptions && <button type="button" className="button lesson-options-trigger" ref={lessonOptionsTrigger}
           title="课堂选项" aria-label="课堂选项" aria-haspopup="dialog"
           onClick={() => {setDrawer(null); setModal('lesson-options')}}>

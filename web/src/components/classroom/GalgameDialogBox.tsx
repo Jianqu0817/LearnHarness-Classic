@@ -279,5 +279,8 @@ export function GalgameDialogBox({ teacher, portrait, pointing, modalOpen, onLog
           {hasNext && !expanded && <kbd>Space</kbd>}<ArrowRight />
         </button>}
     </footer>
+    {at >= 0 && beats.length > 0 && <div className="galgame-dialog__progress" aria-hidden="true">
+      <span style={{transform: `scaleX(${(at + 1) / beats.length})`}} />
+    </div>}
   </section>;
 }
