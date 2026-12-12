@@ -12,7 +12,8 @@ from tools import glm_flash_launcher
 
 
 @pytest.mark.parametrize("legacy", [False, True])
-def test_frozen_launcher_prefers_saved_values_using_the_runtime_dotenv(tmp_path, monkeypatch, legacy):
+@pytest.mark.parametrize("windowed", [False, True])
+def test_frozen_launcher_prefers_saved_values_using_the_runtime_dotenv(tmp_path, monkeypatch, legacy, windowed):
     from src.harness import runtime, webview_desktop
 
     data = tmp_path / "LearnHarness-Classic" / "data"
@@ -27,9 +28,22 @@ def test_frozen_launcher_prefers_saved_values_using_the_runtime_dotenv(tmp_path,
     monkeypatch.setattr(sys, "argv", ["fixture.exe"])
     opened = []
     monkeypatch.setattr(runtime, "LearningHarnessRuntime", HarnessSettings)
-    monkeypatch.setattr(webview_desktop, "run_webview_desktop", opened.append)
 
-    glm_flash_launcher.main()
+    def record_gui_launch(settings):
+        assert sys.stdout is not None and sys.stderr is not None
+        if windowed:
+            assert sys.stdout.writable() and sys.stderr.writable()
+        opened.append(settings)
+
+    monkeypatch.setattr(webview_desktop, "run_webview_desktop", record_gui_launch)
+
+    with monkeypatch.context() as streams:
+        if windowed:
+            streams.setattr(sys, "stdout", None)
+            streams.setattr(sys, "stderr", None)
+        glm_flash_launcher.main()
+        if windowed:
+            assert sys.stdout is None and sys.stderr is None
 
     settings, = opened
     assert settings.dotenv_path.samefile(env)

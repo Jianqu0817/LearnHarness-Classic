@@ -5,6 +5,7 @@ from __future__ import annotations
 import multiprocessing
 import os
 import sys
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from pathlib import Path
 
 
@@ -39,23 +40,34 @@ def main() -> None:
 
     args = sys.argv[1:]
     if args and args != ["--legacy-tk"]:
+        if sys.stdout is None:
+            raise RuntimeError("请使用控制台版 LearnHarness-Classic.exe 运行命令行命令。")
         from src.harness.cli import app
 
         app()
         return
 
-    from src.harness.runtime import LearningHarnessRuntime
+    with ExitStack() as streams:
+        if sys.stdout is None or sys.stderr is None:
+            # Uvicorn's default formatter checks isatty(), including on desktop startup.
+            sink = streams.enter_context(open(os.devnull, "w", encoding="utf-8"))
+            if sys.stdout is None:
+                streams.enter_context(redirect_stdout(sink))
+            if sys.stderr is None:
+                streams.enter_context(redirect_stderr(sink))
 
-    runtime = LearningHarnessRuntime()
-    if args == ["--legacy-tk"]:
-        from src.harness.course_workspace import CourseWorkspace
-        from src.harness.desktop import run_desktop
+        from src.harness.runtime import LearningHarnessRuntime
 
-        run_desktop(CourseWorkspace(runtime))
-    else:
-        from src.harness.webview_desktop import run_webview_desktop
+        runtime = LearningHarnessRuntime()
+        if args == ["--legacy-tk"]:
+            from src.harness.course_workspace import CourseWorkspace
+            from src.harness.desktop import run_desktop
 
-        run_webview_desktop(runtime)
+            run_desktop(CourseWorkspace(runtime))
+        else:
+            from src.harness.webview_desktop import run_webview_desktop
+
+            run_webview_desktop(runtime)
 
 
 if __name__ == "__main__":

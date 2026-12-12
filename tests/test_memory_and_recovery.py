@@ -94,6 +94,73 @@ async def test_teacher_prompt_override_is_live_and_usage_uses_model_prices(
     assert registry.estimate_cost_usd("unlisted-model", 200, 95) == 0.0
 
 
+@pytest.mark.parametrize("warmup_reviewed", [False, True])
+async def test_later_independent_answer_resolves_a_misconception_without_rewriting_its_quote(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, warmup_reviewed: bool,
+) -> None:
+    runtime = LearningHarnessRuntime(
+        settings=HarnessSettings(lh_data_dir=str(tmp_path), _env_file=None), force_fake=True,
+    )
+    wrong = "那方差是18，标准差是6"
+    correct = "换成米到厘米，标准差乘100，方差乘一万"
+    repair = "因为 Y-E(Y)=3(X-E(X))，50被均值里的50抵消了，换成a倍再加b，方差就乘a²"
+    unsupported = "平移会改变方差"
+    first, _ = await runtime.create_session(topic="方差缩放")
+    provider = runtime.registry._fake
+    complete = provider.complete
+    updates = []
+
+    async def respond(**kwargs):
+        if "OUTPUT_ROLE: ISOLATED_ASSESSOR" not in kwargs["messages"][0].content:
+            return await complete(**kwargs)
+        return LLMResult(content=json.dumps({
+            "tone_score": 4, "structure_score": 4, "proposed_mastery_updates": updates,
+            "directive": {"action": "让学生解释平方因子", "trigger_condition": "下次应用前", "acceptance_check": "独立解释"},
+        }))
+
+    async def assess(session, *answers, reviewed=False):
+        for turn_id, answer in enumerate(answers):
+            runtime.jsonl_store.append_message(CanonicalMessage(
+                message_id=f"message-{turn_id}", session_id=session.session_id, turn_id=f"turn-{turn_id}",
+                role="user" if answer != unsupported else "assistant", content=answer,
+            ))
+        if reviewed:
+            runtime.sqlite_store.record_review_outcome(session.learner_id, "variance_scaling", True)
+            runtime._append_event(session.session_id, "turn-0", "internal_thought", {
+                "kind": "review_outcome", "concept_id": "variance_scaling", "answer_quote": repair, "passed": True,
+            })
+        job = runtime.jobs.submit_assessment(session.session_id)
+        finished = await runtime.jobs.await_job(job.job_id)
+        assert finished is not None and finished.status == "completed", finished
+        return runtime.sqlite_store.get_full_learner_state(first.learner_id)
+
+    monkeypatch.setattr(provider, "complete", respond)
+    scaling = {"concept_id": "variance_scaling", "concept_name": "缩放平方律", "evidence_type": "transfer_task"}
+    updates = [
+        {**scaling, "proposed_status": "tentative", "evidence_quote": correct,
+         "misconception_detected": f"只把方差翻倍：『{wrong}』"},
+        {**scaling, "concept_id": "variance_shift", "concept_name": "方差平移", "proposed_status": "tentative",
+         "evidence_quote": correct, "misconception_detected": f"错误地认为“{unsupported}”"},
+    ]
+    before = await assess(first, f"{wrong}，对吗？", f"{correct}。", unsupported)
+    mistakes = {item.concept_id: item for item in before.misconceptions}
+    scaling_mistake = mistakes["variance_scaling"]
+    assert not scaling_mistake.resolved and scaling_mistake.evidence_quote == wrong
+    assert mistakes["variance_shift"].evidence_quote == ""  # The tutor's words are not the student's evidence.
+    assert before.knowledge_states["variance_scaling"].status == "tentative"
+    assert any(item.evidence_quote == correct for item in before.evidence_records)
+
+    second, _ = await runtime.create_session(topic="方差缩放练习")
+    updates = [{**scaling, "proposed_status": "mastered", "evidence_quote": repair, "solo_level": 5}]
+    after = await assess(second, f"{repair}。", reviewed=warmup_reviewed)
+    repaired = next(item for item in after.misconceptions if item.misconception_id == scaling_mistake.misconception_id)
+    assert repaired.resolved and repaired.resolved_at is not None
+    assert (repaired.evidence_quote, repaired.description) == (wrong, scaling_mistake.description)
+    assert next(item for item in after.misconceptions if item.concept_id == "variance_shift") == mistakes["variance_shift"]
+    state = after.knowledge_states["variance_scaling"]
+    assert (state.status, state.solo_level, state.interval_days) == ("mastered", 5, 3)
+
+
 async def test_consolidation_merges_then_supersedes_and_ranks_by_decayed_score(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:

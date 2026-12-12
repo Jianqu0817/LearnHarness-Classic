@@ -176,20 +176,28 @@ class ProviderRegistry:
 
         return self._provider_for(self.resolve_model_name(slot))
 
-    def get_blueprint_provider(self) -> tuple[LLMProvider, str]:
-        """Compile a confirmed brief without spending the reply on GLM's default maximum reasoning."""
-        model = self.resolve_model_name(ModelSlot.STRONG)
-        endpoint = urlsplit(self.settings.llm_base_url.rstrip("/"))
-        if (endpoint.hostname in {"api.z.ai", "open.bigmodel.cn"} and endpoint.path.endswith("/anthropic")
-                and model.lower() in {"glm-5.4", "glm-5.3", "glm-5.3-flash"}):
+    def get_planning_provider(self, slot: ModelSlot = ModelSlot.STRONG) -> tuple[LLMProvider, str]:
+        """Reserve the configured output budget for structured content on supported GLM endpoints."""
+        model = self.resolve_model_name(slot)
+        if self._supports_glm_effort(model):
             return self._provider_for(model, blueprint_effort="low")
-        return self.get_provider(ModelSlot.STRONG)
+        return self.get_provider(slot)
+
+    def _supports_glm_effort(self, model: str) -> bool:
+        endpoint = urlsplit(self.settings.llm_base_url.rstrip("/"))
+        return (endpoint.hostname in {"api.z.ai", "open.bigmodel.cn"} and endpoint.path.endswith("/anthropic")
+                and model.lower() in {"glm-5.4", "glm-5.3", "glm-5.3-flash"})
+
+    get_blueprint_provider = get_planning_provider
 
     def get_fast_provider(self) -> tuple[LLMProvider, str]:
         """Use the default model for live teaching, even when planning uses a strong override."""
         if self.force_fake:
             return self.get_provider(ModelSlot.STRONG)
-        return self._provider_for(self.resolve_model_name(fast=True))
+        model = self.resolve_model_name(fast=True)
+        # Live GLM teaching shares its output budget between reasoning and the answer.
+        effort = "low" if self._supports_glm_effort(model) else None
+        return self._provider_for(model, blueprint_effort=effort)
 
     def _provider_for(self, model_name: str, *, blueprint_effort: str | None = None) -> tuple[LLMProvider, str]:
         endpoint = self.settings.llm_base_url.rstrip("/")

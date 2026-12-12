@@ -12,8 +12,9 @@ from tempfile import NamedTemporaryFile
 from typing import Any, Literal
 from uuid import NAMESPACE_URL, uuid5
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from pypdf import PdfReader
+from pypdf.errors import PyPdfError
 
 from ..harness.storage.sqlite_store import SQLiteStore
 
@@ -24,6 +25,40 @@ SourceForm = Literal["excerpt", "summary"]
 
 _HAN_RUN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\U00020000-\U0002fa1f\U00030000-\U000323af]+")
 _QUESTION_WORDS = re.compile(r"为什么|什么|怎么|怎样|如何|哪些|是否|可以|应该")
+_SURROGATE = re.compile(r"[\ud800-\udfff]")
+_PDF_UNMAPPED_GLYPH = re.compile(r"[\x00-\x08\x0e-\x1f]")
+_MATERIAL_NUMBER = re.compile(r"^(P\d+)\s*[·:：]\s*", re.I)
+_PUBLICATION_HEADER = re.compile(r"^Published as a (?:conference|workshop) paper at \S+ \d{4}\s+", re.I)
+_PAPER_FILE_SUFFIX = re.compile(r"[_ -](?:arxiv[_ -]?\d{4}\.\d{4,5}(?:v\d+)?|[a-z]+\d{4})$", re.I)
+
+
+def source_excerpt(text: str, limit: int = 450, *, offset: int = 0) -> str:
+    """Return a verbatim slice without cutting through a Latin word when possible."""
+    end = offset + limit
+    if end < len(text) and text[end - 1].isalnum() and text[end].isalnum():
+        boundary = text.rfind(" ", max(offset, end - 40), end)
+        if boundary != -1:
+            end = boundary
+    return text[offset:end]
+
+
+def _passage_context(text: str, query: str) -> str:
+    """Separate a learner-supplied phrase from the words that follow it in the source."""
+    if not re.search(r"逐字|续读|接下来|后面|之后|next words?|following words?", query, re.I):
+        return ""
+    searchable = text.replace("’", "'")
+    for phrase in re.findall(r"[A-Za-zÀ-ÿ’'-]+(?: +[A-Za-zÀ-ÿ’'-]+){2,}", query):
+        start = searchable.find(phrase.replace("’", "'"))
+        if start < 0 or (start > 0 and text[start - 1].isalnum()):
+            continue
+        end = start + len(phrase)
+        if end < len(text) and text[end].isspace():
+            continuation = source_excerpt(text, 160, offset=end).lstrip()
+            words = re.findall(r"\w+(?:[’'-]\w+)*", continuation)
+            numbered = "、".join(f"{i}={word}" for i, word in enumerate(words[:6], 1))
+            return (f"已给短语（不计入续词）：{text[start:end]}\n续文原文：{continuation}"
+                    f"\n原文续词序号（以此核对，优先于旧回答）：{numbered}")
+    return ""
 
 
 def _search_terms(query: str) -> list[str]:
@@ -38,6 +73,67 @@ def _search_terms(query: str) -> list[str]:
     if not terms and not han_terms:
         return [run for run in han_runs if len(run) >= 2]
     return terms + list(han_terms)
+
+
+def _title_key(text: str) -> str:
+    normalized = unicodedata.normalize("NFKC", text).casefold().replace("_", " ")
+    separated = _HAN_RUN.sub(r" \g<0> ", normalized)
+    return " ".join(re.findall(r"\w+", separated))
+
+
+def _title_matches(documents: list[GroundingDocument], query: str) -> list[GroundingDocument]:
+    """Match explicit material IDs or the title/name before the subtitle, not body mentions."""
+    query_key = f" {_title_key(query)} "
+    matches: dict[str, GroundingDocument] = {}
+    exact = []
+    for document in documents:
+        material_number = _MATERIAL_NUMBER.match(document.title)
+        if f" {_title_key(document.doc_id)} " in query_key or (
+            material_number and f" {material_number[1].casefold()} " in query_key
+        ):
+            exact.append(document)
+            continue
+        title = _PUBLICATION_HEADER.sub("", _MATERIAL_NUMBER.sub("", document.title)).removesuffix(" [text]")
+        name = re.split("[:：]", title, maxsplit=1)[0]
+        if name.lower().endswith(".pdf"):
+            name = _PAPER_FILE_SUFFIX.sub("", name[:-4])
+        key = _title_key(name)
+        if len(key) < 4 or f" {key} " not in query_key:
+            continue
+        previous = matches.get(key)
+        # Prefer an uploaded PDF with extractable text over a duplicate text copy or abstract.
+        if previous is None or (document.tier, not document.chunks, not (document.source_path or "").endswith(".pdf")) < (
+            previous.tier, not previous.chunks, not (previous.source_path or "").endswith(".pdf")
+        ):
+            matches[key] = document
+    return list({doc.doc_id: doc for doc in [*exact, *matches.values()]}.values())
+
+
+def _pdf_page_texts(path: Path, data: bytes | None) -> list[str]:
+    from .pdf_vision import extract_pdf_text
+
+    source = path if data is None else data
+    try:
+        reader = PdfReader(str(path) if data is None else BytesIO(data))
+        raw_pages = [page.extract_text() or "" for page in reader.pages]
+    except PyPdfError as exc:
+        try:
+            return extract_pdf_text(source)
+        except ValueError:
+            raise exc  # Neither reader can open this PDF.
+
+    for index, page_text in enumerate(raw_pages):
+        if not _SURROGATE.search(page_text):
+            continue
+        # pypdf can return UTF-16 surrogate pairs instead of Unicode scalar values.
+        page_text = page_text.encode("utf-16-le", errors="surrogatepass").decode("utf-16-le", errors="replace")
+        if "\ufffd" in page_text:
+            try:
+                page_text = extract_pdf_text(source, page=index + 1)[0] or page_text
+            except ValueError:
+                pass  # Preserve the readable text and replacement glyphs on this page.
+        raw_pages[index] = page_text
+    return raw_pages
 
 
 class GroundingChunk(BaseModel):
@@ -72,6 +168,16 @@ class GroundingDocument(BaseModel):
         if isinstance(value, str) and value not in ("arxiv", "openalex", "web"):
             return "web"
         return value
+
+    @model_validator(mode="after")
+    def normalize_public_tier(self) -> GroundingDocument:
+        # External pages and papers are not entries in the internal teaching knowledge base.
+        if self.tier == "tier2" and self.source_url:
+            self.tier = "tier3"
+        # Older research records distinguished the downloaded paper from the abstract by the PDF path.
+        if self.source_form is None and self.source_kind in {"arxiv", "openalex"}:
+            self.source_form = "excerpt" if (self.source_path or "").endswith(".pdf") else "summary"
+        return self
 
 
 class SensitivePathError(PermissionError):
@@ -218,9 +324,8 @@ class GroundingService:
         chunks: list[GroundingChunk] = []
 
         if is_pdf:
-            reader = PdfReader(str(safe_path) if data is None else BytesIO(data))
-            for page_idx, page in enumerate(reader.pages, start=1):
-                page_text = page.extract_text() or ""
+            for page_idx, page_text in enumerate(_pdf_page_texts(safe_path, data), start=1):
+                page_text = _PDF_UNMAPPED_GLYPH.sub("\ufffd", page_text)
                 for c_idx, para in enumerate(self._split_paragraphs(page_text), start=1):
                     chunks.append(
                         GroundingChunk(
@@ -288,16 +393,17 @@ class GroundingService:
             raw = json.loads(file_path.read_text(encoding="utf-8"))
         return GroundingDocument.model_validate(raw)
 
-    def search_chunks(self, doc_ids: list[str], query: str, *, limit: int = 3) -> list[GroundingChunk]:
+    @staticmethod
+    def _rank_chunks(
+        documents: list[GroundingDocument], query: str, *,
+        limit: int, allow_fallback: bool,
+    ) -> list[GroundingChunk]:
         normalized = unicodedata.normalize("NFKC", query)
         has_han = _HAN_RUN.search(normalized) is not None
         terms = _search_terms((normalized if has_han else query).lower())
         scored: list[tuple[str, int, GroundingChunk]] = []
         first_document: GroundingDocument | None = None
-        for doc_id in doc_ids:
-            doc = self.get_document(doc_id)
-            if doc is None:
-                continue
+        for doc in documents:
             if doc.chunks and (first_document is None or doc.tier < first_document.tier):
                 first_document = doc
             for chunk in doc.chunks:
@@ -308,18 +414,54 @@ class GroundingService:
                 if score > 0 or not terms:
                     scored.append((doc.tier, score, chunk))
         scored.sort(key=lambda candidate: (candidate[0], -candidate[1]))
-        if not scored and first_document:
+        if not scored and first_document and allow_fallback:
             return first_document.chunks[:limit]
         return [chunk for _, _, chunk in scored[:limit]]
 
-    def format_excerpts_for_prompt(self, doc_ids: list[str], query: str, *, limit: int = 3) -> str:
-        chunks = self.search_chunks(doc_ids, query, limit=limit)
-        documents = {doc_id: self.get_document(doc_id) for doc_id in {chunk.doc_id for chunk in chunks}}
-        lines = []
+    def search_chunks(self, doc_ids: list[str], query: str, *, limit: int = 3,
+                      allow_fallback: bool = True) -> list[GroundingChunk]:
+        documents = [doc for doc_id in doc_ids if (doc := self.get_document(doc_id)) is not None]
+        named = _title_matches(documents, query)
+        return self._rank_chunks(named or documents, query, limit=limit, allow_fallback=allow_fallback or bool(named))
+
+    def format_excerpts_for_prompt(
+        self, doc_ids: list[str], query: str, *, limit: int = 3,
+        reference_query: str = "", include_catalog: bool = False,
+        exact_matches: list[str] | None = None,
+    ) -> str:
+        documents = {doc_id: doc for doc_id in doc_ids if (doc := self.get_document(doc_id)) is not None}
+        named = {doc.doc_id: doc for doc in _title_matches(list(documents.values()), query)}
+        for doc in _title_matches(list(documents.values()), reference_query):
+            named.setdefault(doc.doc_id, doc)
+        # Reserve one excerpt per named source before ranking more passages, so a second paper isn't drowned out.
+        chunks = [
+            chunk for doc in list(named.values())[:limit]
+            for chunk in self._rank_chunks([doc], query, limit=1, allow_fallback=True)
+        ]
+        remaining = limit - len(chunks)
+        if remaining:
+            ranked = self._rank_chunks(
+                list((named or documents).values()), query, limit=limit, allow_fallback=True,
+            )
+            chunks.extend([chunk for chunk in ranked if chunk not in chunks][:remaining])
+
+        lines: list[str] = []
+        if include_catalog and documents:
+            def catalog_row(doc: GroundingDocument) -> str:
+                kind = "PDF" if (doc.source_path or "").endswith(".pdf") else "文字"
+                return f"- {doc.title} | doc_id={doc.doc_id} | {doc.tier} {kind}"
+
+            lines.extend(["课堂已挂载资料（标题 ↔ doc_id）：", *(catalog_row(doc) for doc in documents.values())])
+            if named:
+                lines.append("问题或课题点名的资料（按篇核对，不能拿别篇转引替代）：")
+                lines.extend(catalog_row(doc) for doc in named.values())
+            lines.append("定位用摘录（非全文）：")
         for chunk in chunks:
             doc = documents[chunk.doc_id]
             kind = "用户材料"
-            if doc.source_url:
+            if doc.source_url and (doc.source_path or "").endswith(".pdf"):
+                kind = "公网论文 PDF"
+            elif doc.source_url:
                 if doc.source_kind in {"arxiv", "openalex"}:
                     kind = "论文摘要"
                 else:
@@ -332,5 +474,10 @@ class GroundingService:
                 date += f" · 采集 {doc.retrieved_at}"
             source = f" · {doc.source_url}" if doc.source_url else ""
             label = f"（{doc.tier} · {kind} · {date}{source}） "
-            lines.append(f"{label}[{chunk.anchor_id}] {chunk.text[:450]}")
+            excerpt = source_excerpt(chunk.text)
+            suffix = " 〔摘录止，勿补写；请按原锚点续读〕" if len(excerpt) < len(chunk.text) else ""
+            lines.append(f"{label}[{chunk.anchor_id}] {excerpt}{suffix}")
+            if context := _passage_context(chunk.text, query):
+                target = lines if exact_matches is None else exact_matches
+                target.append(f"[{chunk.anchor_id}] {context}")
         return "\n".join(lines)

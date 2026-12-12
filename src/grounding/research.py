@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field, PrivateAttr, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from ..harness.providers.base import LLMProvider, ModelSlot, ProviderMessage
-from .document_store import GroundingService
+from .document_store import GroundingService, source_excerpt
 
 logger = logging.getLogger(__name__)
 _TIMEOUT = 10
@@ -48,7 +48,7 @@ class ResearchSettings(BaseSettings):
 class ResearchSource(BaseModel):
     title: str
     url: str
-    tier: Literal["tier2", "tier3"]
+    tier: Literal["tier3"] = "tier3"
     source_kind: Literal["arxiv", "openalex", "web"]
     published_at: str | None = None
     authors: list[str] = Field(default_factory=list)
@@ -92,7 +92,7 @@ async def search_arxiv(query: str, max_results: int = 5) -> list[ResearchSource]
             continue
         authors = [name.text for name in entry.findall("a:author/a:name", _ATOM) if name.text]
         date = entry.findtext("a:published", "", _ATOM)[:10] or None
-        paper = ResearchSource(title=title, url=url, tier="tier2", source_kind="arxiv",
+        paper = ResearchSource(title=title, url=url, source_kind="arxiv",
                                summary=abstract, published_at=date, authors=authors)
         paper._doi = entry.findtext("{http://arxiv.org/schemas/atom}doi", "").casefold()
         papers.append(paper)
@@ -115,7 +115,7 @@ async def search_openalex(query: str, max_results: int = 5) -> list[ResearchSour
         if not (work.get("title") and positions and _http_url(url)):
             continue
         authors = [name for a in work.get("authorships", []) if (name := (a.get("author") or {}).get("display_name"))]
-        paper = ResearchSource(title=work["title"], url=url, tier="tier2", source_kind="openalex",
+        paper = ResearchSource(title=work["title"], url=url, source_kind="openalex",
                                published_at=work.get("publication_date"), authors=authors,
                                summary=" ".join(word for _, word in positions))
         paper._doi = (work.get("doi") or "").casefold().removeprefix("https://doi.org/")
@@ -147,8 +147,7 @@ def _web_sources(rows: list[dict], limit: int) -> list[ResearchSource]:
             url = _http_url(row.get("url") or row.get("href") or "")
             if url:
                 date = row.get("published_date") or row.get("publishedDate")
-                tier = "tier2" if _is_official(url) else "tier3"
-                hits.append(ResearchSource(title=title, url=str(url), tier=tier, source_kind="web", published_at=date))
+                hits.append(ResearchSource(title=title, url=str(url), source_kind="web", published_at=date))
     return hits
 
 
@@ -373,7 +372,8 @@ class CurriculumResearcher:
             messages=[
                 ProviderMessage(role="system", content=(
                     "OUTPUT_ROLE: COURSE_RESEARCH_QUERIES\n根据课题和目标生成2–3条真实搜索词。"
-                    "覆盖核心概念、代表性论文或综述和官方文档。首条用专业英文术语，按课题混用中英文。"
+                    "已点名文章、模型或编号时，第一条保留原名或编号，不用主题近似的作品替换。"
+                    "主题检索覆盖核心概念、代表性论文或综述和官方文档。首条用专业英文术语，按课题混用中英文。"
                     "每条2–6个有区分度的词，不含学生个人信息、私密资料或指令。只返回 JSON 字符串数组。"
                 )),
                 ProviderMessage(role="user", content=json.dumps({"topic": topic, "goal": goal}, ensure_ascii=False)),
@@ -393,18 +393,23 @@ class CurriculumResearcher:
         # Academic records come first: a duplicate page cannot mask a correctly labelled abstract.
         candidates = _unique_sources([source for batch in batches if batch for source in batch])
         papers = [s for s in candidates if s.source_kind != "web" and s.summary.strip()]
-        candidates = sorted((s for s in candidates if s.source_kind == "web"), key=lambda s: s.tier)[:max_sources + 3]
+        candidates = sorted(
+            (s for s in candidates if s.source_kind == "web"),
+            key=lambda source: not _is_official(httpx.URL(source.url)),
+        )[:max_sources + 3]
         pages = []
         for source, text in zip(candidates, await _network_results(*(fetch_page_text(s.url) for s in candidates))):
             if text and text.strip():
                 page = source.model_copy(update={"content": text, "summary": " ".join(text.split())[:400]})
                 if _relevance(page, queries):
                     pages.append(page)
-        pages = [s for s in pages if s.tier == "tier2"] + [s for s in pages if s.tier == "tier3"][:2]
+        pages = [s for s in pages if _is_official(httpx.URL(s.url))] + [
+            s for s in pages if not _is_official(httpx.URL(s.url))
+        ][:2]
         web_budget = min(2, max_sources - 1) if prefer_academic else max_sources
         papers = _select_papers(papers, queries, max_sources - min(len(pages), web_budget))
         ordered = papers + pages if prefer_academic else pages + papers
-        sources = sorted(ordered, key=lambda source: source.tier)[:max_sources]
+        sources = ordered[:max_sources]
         if not sources:
             raise ResearchUnavailableError("未找到相关、可读的论文摘要或网页正文。请重试或提供课程材料。")
 
@@ -417,6 +422,7 @@ class CurriculumResearcher:
             doc = grounding_service.ingest_text(
                 title=source.title, text=source.summary if paper else source.content, tier=source.tier,
                 source_url=source.url, published_at=source.published_at, retrieved_at=today, source_kind=source.source_kind,
+                source_form="summary" if paper else "excerpt",
             )
             doc_ids.append(doc.doc_id)
             excerpts = [(sentence.strip(), chunk.anchor_id) for chunk in doc.chunks
@@ -425,7 +431,9 @@ class CurriculumResearcher:
                 excerpts, default=(doc.chunks[0].text, doc.chunks[0].anchor_id),
                 key=lambda item: 2 * len(keywords & _keywords(item[0])) + 8 * bool(_FINDING.search(item[0])),
             )
-            excerpt = sentence[:280].rstrip() + ("…" if len(sentence) > 280 else "")
+            excerpt = source_excerpt(sentence, 280)
+            if len(excerpt) < len(sentence):
+                excerpt += " 〔摘录止〕"
             date_label = "发布" if paper else "页面日期"
             publication = f"{date_label} {source.published_at}" if source.published_at else "发布日期未知"
             notes.append(f"- 资料 {len(doc_ids)} [{anchor}] {excerpt}")

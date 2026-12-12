@@ -316,8 +316,6 @@ def intake_payload():
     ("not JSON: private-output", None, "访谈输出不是完整的有效 JSON"),
     ('{"ready": true,', None, "访谈输出不是完整的有效 JSON"),
     ("", None, "访谈输出不是完整的有效 JSON"),
-    ('{"ready": true,', "length", "模型输出达到长度上限"),
-    ('{"ready": true,', "max_tokens", "模型输出达到长度上限"),
 ])
 async def test_intake_repairs_json_once_with_original_context_and_accounts_for_both_results(
     intake_context, intake_payload, bad_content, stop_reason, category,
@@ -398,8 +396,6 @@ async def test_intake_repairs_schema_without_coercing_or_echoing_invalid_values(
     ("private-output is not JSON", None, "有效 JSON"),
     ("null", None, "字段校验失败"),
     ('{"ready": "private-invalid-value", "private-extra-field": null}', None, "字段校验失败"),
-    ('{"ready": true,', "length", "长度上限"),
-    ('{"ready": true,', "max_tokens", "长度上限"),
 ])
 async def test_intake_two_invalid_outputs_fail_with_safe_diagnostics_and_no_third_call(
     intake_context, bad_content, stop_reason, category,
@@ -423,6 +419,46 @@ async def test_intake_two_invalid_outputs_fail_with_safe_diagnostics_and_no_thir
     assert "private-" not in provider.complete.await_args_list[1].kwargs["messages"][0].content
 
 
+@pytest.mark.parametrize(("stop_reason", "content"), [
+    ("length", '{"ready": true,'),
+    ("max_tokens", ""),
+    ("model_context_window_exceeded", "{}"),
+])
+async def test_intake_truncation_never_spends_a_format_retry(intake_context, stop_reason, content):
+    provider = AsyncMock(spec=LLMProvider)
+    result = LLMResult(content=content, stop_reason=stop_reason, prompt_tokens=10, completion_tokens=20)
+    provider.complete.return_value = result
+    recorded = []
+
+    with pytest.raises(IntakeDecisionError) as raised:
+        await IntakeAgent().interview(provider=provider, on_result=recorded.append, **intake_context)
+
+    assert raised.value.reason == "length"
+    assert provider.complete.await_count == 1
+    assert recorded == [result]
+
+
+async def test_intake_reuses_validated_fields_and_sends_only_bounded_context(intake_context, intake_payload):
+    previous = {key: value for key, value in intake_payload.items() if key not in ("ready", "reply")}
+    history = [
+        {"role": "user", "content": intake_payload["goal_evidence"]},
+        *[{"role": "assistant", "content": "旧轮填充" * 1000} for _ in range(12)],
+        {"role": "user", "content": "起点请从必要背景讲起。"},
+    ]
+    provider = AsyncMock(spec=LLMProvider)
+    provider.complete.return_value = LLMResult(content=json.dumps({
+        "ready": True, "reply": "从背景开始。", "level": "必要背景",
+    }))
+    decision, _, _ = await IntakeAgent().interview(provider=provider, **(intake_context | {
+        "history": history, "previous_brief": previous, "source_excerpts": "附件摘录" * 2000,
+    }))
+    sent = json.loads(provider.complete.await_args.kwargs["messages"][1].content)
+    assert len(sent["source_excerpts"]) == 1600
+    assert sent["history"] == history[-1:]
+    assert "needs_web_research" not in sent["previous_brief"]
+    assert decision.ready and decision.level == "必要背景" and decision.goal == intake_payload["goal"]
+
+
 async def test_valid_intake_uses_one_call_and_preserves_usage(intake_context, intake_payload):
     result = LLMResult(content=json.dumps(intake_payload), prompt_tokens=11, completion_tokens=17)
     provider = AsyncMock(spec=LLMProvider)
@@ -435,6 +471,55 @@ async def test_valid_intake_uses_one_call_and_preserves_usage(intake_context, in
     assert decision.model_dump(mode="json") == intake_payload
     assert (pt, ct) == (11, 17)
     assert recorded == [result]
+
+
+@pytest.mark.parametrize("second_turn", [False, True])
+async def test_exam_intake_keeps_contiguous_student_goal_instead_of_reasking(
+    intake_context, intake_payload, second_turn,
+):
+    first = "我想在15分钟内学会高考数学的条件概率，老是把 P(A|B) 和 P(B|A) 弄反。会算分数和集合，没学过贝叶斯。希望学完能独立做一道抽签题。"
+    second = "学完我能独立解决一道不放回的抽签题，自己判断哪个事件该作分母。不需要额外资料。"
+    history = [{"role": "user", "content": first}]
+    stitched = "我想在15分钟内学会高考数学的条件概率……希望学完能独立做一道抽签题。"
+    expected = "希望学完能独立做一道抽签题。"
+    if second_turn:
+        history.extend([
+            {"role": "assistant", "content": "学完希望能做到什么？"},
+            {"role": "user", "content": second},
+        ])
+        stitched += second
+        expected = "学完我能独立解决一道不放回的抽签题，自己判断哪个事件该作分母。"
+    provider = AsyncMock(spec=LLMProvider)
+    provider.complete.return_value = LLMResult(content=json.dumps({
+        **intake_payload, "topic": "高考数学：条件概率", "goal": "独立解决抽签题", "scenario": "exam",
+        "reply": "用一道抽签题练条件概率，从定义开始。确认后开始备课。", "goal_evidence": stitched,
+    }))
+    decision, _, _ = await IntakeAgent().interview(
+        provider=provider, **(intake_context | {"history": history}),
+    )
+
+    assert decision.ready and decision.scenario == "exam"
+    assert decision.goal_evidence == expected
+    assert provider.complete.await_count == 1
+
+
+@pytest.mark.parametrize(("course_depth", "expected"), [(None, "overview"), ("mastery", "mastery")])
+async def test_intake_depth_uses_profile_only_when_course_does_not_specify_depth(
+    intake_context, intake_payload, course_depth, expected,
+):
+    output = dict(intake_payload)
+    if course_depth is None:
+        output.pop("target_depth")
+    else:
+        output["target_depth"] = course_depth
+    provider = AsyncMock(spec=LLMProvider)
+    provider.complete.return_value = LLMResult(content=json.dumps(output))
+
+    decision, _, _ = await IntakeAgent().interview(provider=provider, default_target_depth="overview", **intake_context)
+
+    sent = json.loads(provider.complete.await_args.kwargs["messages"][-1].content)
+    assert sent["default_target_depth"] == "overview"
+    assert decision.ready and decision.target_depth == expected
 
 
 @pytest.mark.parametrize("repair_first", [False, True])

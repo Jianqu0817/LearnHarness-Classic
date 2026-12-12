@@ -142,3 +142,72 @@ async def test_terminal_event_reflects_what_the_learner_receives(tmp_path, monke
         assert calls == expected_calls
         assert live[-1].type == "run_error" and "重试" in live[-1].payload["error"]
         assert not any(e.type == "whiteboard_patch" for e in live)
+
+
+@pytest.mark.parametrize("recovered", [True, False])
+async def test_only_reasoning_at_output_limit_gets_one_text_only_recovery(tmp_path, monkeypatch, recovered):
+    rt, sid = await classroom(tmp_path, monkeypatch)
+    model, _ = rt.registry.get_fast_provider()
+    requests = []
+    learner_question = "矩阵为什么不能随意交换乘法顺序？"
+
+    async def stream(*, messages, tools=None, **kwargs):
+        requests.append((messages, tools))
+        if len(requests) == 2 and recovered:
+            yield StreamDelta(text_delta="先看形状：左矩阵的列数要等于右矩阵的行数。")
+            yield StreamDelta(prompt_tokens=500, completion_tokens=22, stop_reason="end_turn")
+        else:
+            yield StreamDelta(thinking_delta="仅内部推理，不是讲解。")
+            yield StreamDelta(prompt_tokens=400, completion_tokens=2048, stop_reason="max_tokens")
+
+    monkeypatch.setattr(model, "stream", stream)
+    seq = rt.jsonl_store.next_event_seq(sid) - 1
+    await rt.submit_turn(sid, learner_question)
+    events = [event async for event in rt.subscribe_stream(sid, after_seq=seq)]
+    assert len(requests) == 2 and requests[0][1] and requests[1][1] is None
+    assert requests[0][0][1:] == requests[1][0][1:]
+    assert "仅内部推理" not in "".join(message.content for message in requests[1][0])
+    messages = rt.jsonl_store.read_messages(sid)
+    assert sum(m.role == "user" and m.content == learner_question for m in messages) == 1
+    reply = "".join(event.payload["delta"] for event in events if event.type == "text_message_content")
+    if recovered:
+        assert reply == "先看形状：左矩阵的列数要等于右矩阵的行数。"
+        assert events[-1].type == "run_finished"
+        assert sum(m.role == "assistant" and m.visibility == "user" for m in messages) == 1
+    else:
+        assert reply == "" and events[-1].type == "run_error"
+        assert "输出长度上限" in events[-1].payload["error"]
+    assert rt.get_session(sid)[0].active_turn_id is None
+
+
+@pytest.mark.parametrize("failure", ["invalid_tool_json", "empty_after_read"])
+async def test_failed_tool_or_research_prelude_needs_a_real_answer(tmp_path, monkeypatch, failure):
+    rt, sid = await classroom(tmp_path, monkeypatch)
+    model, _ = rt.registry.get_fast_provider()
+    source = rt.get_session(sid)[0].source_doc_ids[0]
+    requests = []
+
+    async def stream(*, tools=None, **kwargs):
+        requests.append(tools)
+        if len(requests) == 1:
+            yield StreamDelta(text_delta="我先找一下原文。")
+            if failure == "invalid_tool_json":
+                yield StreamDelta(tool_call_index=0, tool_call_id="bad", tool_name="patch_whiteboard",
+                                  tool_args_delta='{"action":')
+                yield StreamDelta(done=True, stop_reason="invalid_tool_json")
+            else:
+                yield StreamDelta(tool_call_index=0, tool_call_id="lookup", tool_name="read_course_document",
+                                  tool_args_delta=json.dumps({"doc_id": source}))
+        elif tools:
+            yield StreamDelta(done=True, stop_reason="max_tokens")
+        else:
+            yield StreamDelta(text_delta="原文讨论的是矩阵乘法。")
+
+    monkeypatch.setattr(model, "stream", stream)
+    await rt.submit_turn(sid, "第一个概念是什么？")
+    await rt.wait_for_turn(sid)
+    events = rt.jsonl_store.read_events(sid)
+    assert requests[-1] is None and requests.count(None) == 1
+    assert events[-1].type == "run_finished"
+    assert not any(e.type == "whiteboard_patch" for e in events)
+    assert rt.jsonl_store.read_messages(sid)[-1].content == "原文讨论的是矩阵乘法。"

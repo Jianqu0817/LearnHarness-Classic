@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Literal
 
@@ -11,7 +12,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from ..harness.models.learner_state import InsightCategory, LearnerProfile, UserInsight
 from ..harness.models.session import CanonicalMessage
-from ..harness.providers.base import LLMProvider, ModelSlot, ProviderMessage
+from ..harness.providers.base import LLMProvider, LLMResult, ModelSlot, ProviderMessage
 from ._prompts import load_skill_prompt
 
 
@@ -76,18 +77,24 @@ class MemoryConsolidatorAgent:
         messages: list[CanonicalMessage],
         provider: LLMProvider,
         model_name: str,
+        on_result: Callable[[LLMResult], None] | None = None,
         existing_insights: list[UserInsight] | None = None,
         current_profile: LearnerProfile | None = None,
     ) -> tuple[MemoryConsolidationResult, int, int]:
         learner_msgs = [m for m in messages if m.role in ("user", "assistant")]
         transcript = "\n".join(f"{m.role.upper()}: {m.content[:350]}" for m in learner_msgs[-12:])
         current_insights = [
-            {"insight_id": insight.insight_id, "summary": insight.summary}
+            {"insight_id": insight.insight_id, "summary": insight.summary,
+             **({"user_edited": True} if insight.user_edited else {})}
             for insight in (existing_insights or [])
         ]
         insights_snapshot = json.dumps(current_insights, ensure_ascii=False)
         prompt_messages = [
-            ProviderMessage(role="system", content=self._load_skill()),
+            ProviderMessage(role="system", content=self._load_skill() + (
+                "\nDo not overwrite, supersede or duplicate user_edited insights. "
+                "Do not attribute an example or idea first given by the teacher to the learner. "
+                "Return compact JSON only; include only new and supported changes."
+            )),
             ProviderMessage(role="user", content=f"Current L4 insights: {insights_snapshot}"),
         ]
         if current_profile is not None:
@@ -102,10 +109,14 @@ class MemoryConsolidatorAgent:
             slot=ModelSlot.CHEAP,
             temperature=0.2,
         )
+        if on_result:
+            on_result(result)
         try:
             raw = _extract_json(result.content)
             parsed = MemoryConsolidationResult.model_validate(raw)
         except (json.JSONDecodeError, ValidationError):
+            if result.stop_reason in {"length", "max_tokens"}:
+                raise ValueError("记忆提炼达到模型输出上限，请提高输出上限后重试。") from None
             # Job errors are persisted; never include model output or validation inputs.
             raise ValueError("Memory consolidation returned invalid JSON or schema.") from None
         return parsed, result.prompt_tokens, result.completion_tokens

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import shutil
 import sys
@@ -12,15 +13,15 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from io import BytesIO
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from stat import S_IFDIR, S_IFMT, S_IFREG
 from typing import Annotated, Literal
 from urllib.parse import quote
 from uuid import uuid4
 from zipfile import BadZipFile, ZipFile
-from zlib import error as ZipCompressionError
+from zlib import crc32, error as ZipCompressionError
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, FiniteFloat
 
 from ..harness.personas import Persona, PersonaCatalog
 from .image_gen import EXPRESSION_LABELS
@@ -30,11 +31,15 @@ _MAX_EXTRACTED_BYTES = 96 * 1024 * 1024
 _MAX_ASSET_BYTES = 24 * 1024 * 1024
 _MAX_JSON_BYTES = 512 * 1024
 _MAX_ENTRIES = 256
+_MAX_INP_JSON_BYTES = 8 * 1024 * 1024
+_MAX_INP_TEXTURE_PIXELS = 32 * 1024 * 1024
+_INP_MAGIC = b"TRNSRTS\0"
 _ID = r"^[a-z][a-z0-9_-]{0,63}$"
 _WINDOWS_DEVICE = re.compile(r"(?i)(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)")
 _ASSET_TYPES = {
     ".json": "application/json",
     ".moc3": "application/octet-stream",
+    ".inp": "application/octet-stream",
     ".png": "image/png",
     ".webp": "image/webp",
 }
@@ -74,6 +79,28 @@ class _Live2DSettings(BaseModel):
     motion_map: dict[_Key, str] = Field(default_factory=dict)
 
 
+_ParameterName = Annotated[str, Field(min_length=1, max_length=160)]
+_InochiDrive = Literal["mouth", "blink", "blinkLeft", "blinkRight", "look", "lookX", "lookY", "head", "breath", "point"]
+
+
+class _InochiCamera(BaseModel):
+    x: FiniteFloat | None = None
+    y: FiniteFloat | None = None
+    scale: Annotated[FiniteFloat, Field(gt=0)] | None = None
+
+
+class _InochiSettings(BaseModel):
+    model: str
+    parameters: dict[_InochiDrive, _ParameterName] = Field(default_factory=dict)
+    camera: _InochiCamera | None = None
+    expressions: dict[_Key, dict[_ParameterName, FiniteFloat | tuple[FiniteFloat, FiniteFloat]]] = Field(default_factory=dict)
+
+
+class _LangCoreSettings(BaseModel):
+    rig: str
+    pack: str
+
+
 _HexColor = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
 
 
@@ -91,13 +118,15 @@ class _Character(BaseModel):
     description: str = Field(default="", max_length=300)
     tagline: str = Field(default="", max_length=300)
     role: str = Field(default="", max_length=300)
-    rig_type: Literal["sprite", "layered_2d", "live2d"]
+    rig_type: Literal["sprite", "layered_2d", "live2d", "inochi2d", "langcore"]
     sprites: dict[str, str]
     poses: dict[str, str] = Field(default_factory=dict)
     portrait: str
     pointer_theme: _PointerTheme | None = None
     voice: VoiceProfile | str | None = None
     live2d: _Live2DSettings | None = None
+    inochi2d: _InochiSettings | None = None
+    langcore: _LangCoreSettings | None = None
 
 
 class _ModelExpression(BaseModel):
@@ -169,6 +198,142 @@ def _verified_image(root: Path, relative: str) -> None:
     with path.open("rb") as file:
         if not _image_header(file.read(12), path.suffix.lower()):
             raise PersonaError(f"文件内容不是有效的 PNG 或 WebP：{relative}")
+
+
+@dataclass(frozen=True)
+class _InochiInfo:
+    name: str
+    thumbnail_png: bytes | None
+    parameter_names: frozenset[str]
+
+
+def _inp_texture_pixels(texture: memoryview, codec: int) -> int:
+    if codec == 0:
+        if (len(texture) < 45 or texture[:16] != b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"
+                or texture[-12:] != b"\0\0\0\0IEND\xaeB\x60\x82"):
+            raise PersonaError("Inochi2D 的 PNG 纹理不完整。")
+        width = int.from_bytes(texture[16:20], "big")
+        height = int.from_bytes(texture[20:24], "big")
+        offset = 8
+        has_image = False
+        while offset + 12 <= len(texture):
+            size = int.from_bytes(texture[offset:offset + 4], "big")
+            content_end = offset + 8 + size
+            chunk_end = content_end + 4
+            if chunk_end > len(texture) or crc32(texture[offset + 4:content_end]) != int.from_bytes(
+                texture[content_end:chunk_end], "big",
+            ):
+                raise PersonaError("Inochi2D 的 PNG 纹理不完整。")
+            if texture[offset + 4:offset + 8] == b"IDAT" and size:
+                has_image = True
+            offset = chunk_end
+        if not has_image or offset != len(texture):
+            raise PersonaError("Inochi2D 的 PNG 纹理不完整。")
+    elif codec == 1:
+        # Inochi Creator 0.8 exports true-color TGA textures, sometimes RLE-compressed.
+        if len(texture) < 18 or texture[1] != 0 or texture[2] not in (2, 10) or texture[16] not in (24, 32):
+            raise PersonaError("Inochi2D 的 TGA 纹理格式不支持或文件不完整。")
+        width = int.from_bytes(texture[12:14], "little")
+        height = int.from_bytes(texture[14:16], "little")
+        pixel_start = 18 + texture[0]
+        bytes_per_pixel = texture[16] // 8
+        if texture[2] == 2:
+            min_pixel_bytes = width * height * bytes_per_pixel
+        else:
+            # A single RLE packet can represent at most 128 pixels.
+            min_pixel_bytes = ((width * height + 127) // 128) * (1 + bytes_per_pixel)
+        if pixel_start + min_pixel_bytes > len(texture):
+            raise PersonaError("Inochi2D 的 TGA 纹理不完整。")
+    else:
+        raise PersonaError("当前只支持内含 PNG 或 TGA 纹理的 Inochi2D 模型。")
+    if not (0 < width <= 8192 and 0 < height <= 8192):
+        raise PersonaError("Inochi2D 单张纹理的宽和高必须介于 1–8192 像素。")
+    return width * height
+
+
+def _inspect_inp(data: bytes) -> _InochiInfo:
+    # https://docs.inochi2d.com/en/latest/spec/inp/index.html (INP1 container)
+    if len(data) > _MAX_ASSET_BYTES:
+        raise PersonaError("Inochi2D 模型不得超过 24 MiB。")
+    if data.startswith(b"TRNSRTS2"):
+        raise PersonaError("暂不支持 Inochi2D 0.9 的 INP2。请使用 Inochi Creator 0.8 导出的 .inp（INP1）。")
+    if not data.startswith(_INP_MAGIC):
+        raise PersonaError("请选择有效的 Inochi2D .inp 模型。")
+
+    offset = len(_INP_MAGIC)
+    view = memoryview(data)
+
+    def take(count: int) -> memoryview:
+        nonlocal offset
+        end = offset + count
+        if end > len(view):
+            raise PersonaError("Inochi2D 模型分段不完整，请重新导出 .inp。")
+        part = view[offset:end]
+        offset = end
+        return part
+
+    def number() -> int:
+        return int.from_bytes(take(4), "big")
+
+    def finite_number(value: str) -> float:
+        result = float(value)
+        if not math.isfinite(result):
+            raise ValueError(value)
+        return result
+
+    json_length = number()
+    if not 0 < json_length <= _MAX_INP_JSON_BYTES:
+        raise PersonaError("Inochi2D 模型的 JSON 段为空或超过 8 MiB。")
+    json_data = take(json_length)
+    try:
+        model = json.loads(bytes(json_data).decode("utf-8"),
+                           parse_float=finite_number, parse_constant=finite_number)
+    except (ValueError, RecursionError) as error:
+        raise PersonaError("Inochi2D 模型内的 JSON 无法读取。") from error
+    if not isinstance(model, dict) or not isinstance(model.get("meta"), dict):
+        raise PersonaError("Inochi2D 模型缺少 meta 或 nodes 数据。")
+    root = model.get("nodes")
+    if not isinstance(root, dict) or type(root.get("uuid")) is not int or not isinstance(root.get("type"), str):
+        raise PersonaError("Inochi2D 模型缺少有效的根节点。")
+    parameters = model.get("param", [])
+    if not isinstance(parameters, list) or any(
+        not isinstance(parameter, dict) or not isinstance(parameter.get("name"), str) for parameter in parameters
+    ):
+        raise PersonaError("Inochi2D 模型参数格式不正确。")
+
+    meta = model["meta"]
+    name = meta.get("name")
+    name = name.strip()[:60] if isinstance(name, str) else ""
+    thumbnail_id = meta.get("thumbnailId", meta.get("thumbnail_id"))
+    thumbnail = None
+    if take(8) != b"TEX_SECT":
+        raise PersonaError("Inochi2D 模型缺少 TEX_SECT 纹理段。")
+    texture_count = number()
+    if not 0 < texture_count <= _MAX_ENTRIES:
+        raise PersonaError("Inochi2D 模型须包含 1–256 个纹理槽位。")
+    total_pixels = 0
+    for index in range(texture_count):
+        length = number()
+        codec = take(1)[0]
+        if length == 0:  # INP1 supports empty texture slots.
+            continue
+        texture = take(length)
+        total_pixels += _inp_texture_pixels(texture, codec)
+        if total_pixels > _MAX_INP_TEXTURE_PIXELS:
+            raise PersonaError("Inochi2D 全部纹理的总面积不得超过 32 Mi 像素。")
+        if type(thumbnail_id) is int and index == thumbnail_id and codec == 0 and length <= 2 * 1024 * 1024:
+            thumbnail = bytes(texture)
+    if total_pixels == 0:
+        raise PersonaError("Inochi2D 模型没有可用纹理。")
+    if offset < len(view):
+        if take(8) != b"EXT_SECT" or (extension_count := number()) > _MAX_ENTRIES:
+            raise PersonaError("Inochi2D 模型扩展段格式不正确。")
+        for _ in range(extension_count):
+            take(number())  # Vendor name and payload stay opaque; the workshop never loads them.
+            take(number())
+        if offset != len(view):
+            raise PersonaError("Inochi2D 模型扩展段长度不正确。")
+    return _InochiInfo(name, thumbnail, frozenset(parameter["name"] for parameter in parameters))
 
 
 @dataclass(frozen=True)
@@ -270,7 +435,28 @@ def _live2d_files(directory: Path, live2d: _Live2DSettings) -> set[str]:
     return assets
 
 
-def _read_package(directory: Path, source: Literal["builtin", "user"]) -> PersonaRecord:
+def _langcore_files(directory: Path, settings: _LangCoreSettings) -> set[str]:
+    rig = json.loads(_read_json(_regular_file(directory, settings.rig, {".json"})))
+    _regular_file(directory, settings.pack, {".json"})
+    parts = rig.get("parts") if isinstance(rig, dict) else None
+    if not isinstance(parts, list) or not 1 <= len(parts) <= 128:
+        raise PersonaError("LangCore 模型需要 1 至 128 个图层。")
+    files = {settings.rig, settings.pack}
+    parent = PurePosixPath(settings.rig).parent
+    for part in parts:
+        src = part.get("src") if isinstance(part, dict) else None
+        if not isinstance(src, str):
+            raise PersonaError("LangCore 图层缺少贴图路径。")
+        relative = src.removeprefix("./")
+        _relative_parts(relative)
+        if PurePosixPath(relative).suffix.lower() not in _RASTER:
+            raise PersonaError("LangCore 图层必须使用 PNG 或 WebP 贴图。")
+        files.add((parent / relative).as_posix())
+    return files
+
+
+def _read_package(directory: Path, source: Literal["builtin", "user"], *,
+                  inp_info: _InochiInfo | None = None) -> PersonaRecord:
     if _is_link(directory):
         raise PersonaError("角色目录不能是符号链接。")
     path = _regular_file(directory, "character.json", {".json"})
@@ -287,6 +473,26 @@ def _read_package(directory: Path, source: Literal["builtin", "user"]) -> Person
         files.update(_live2d_files(directory, character.live2d))
     elif character.live2d is not None:
         raise PersonaError("仅 live2d 角色可以配置 Live2D 模型。")
+    if character.rig_type == "inochi2d":
+        settings = character.inochi2d
+        if settings is None:
+            raise PersonaError("Inochi2D 角色缺少 inochi2d 配置。")
+        model = _regular_file(directory, settings.model, {".inp"})
+        info = inp_info if inp_info is not None else _inspect_inp(model.read_bytes())
+        mapped_parameters = set(settings.parameters.values())
+        for expression in settings.expressions.values():
+            mapped_parameters.update(expression)
+        if missing := mapped_parameters - info.parameter_names:
+            raise PersonaError(f"Inochi2D 映射引用了模型中没有的参数：{', '.join(sorted(missing))}")
+        files.add(settings.model)
+    elif character.inochi2d is not None:
+        raise PersonaError("仅 inochi2d 角色可以配置 Inochi2D 模型。")
+    if character.rig_type == "langcore":
+        if character.langcore is None:
+            raise PersonaError("LangCore 角色缺少模型配置。")
+        files.update(_langcore_files(directory, character.langcore))
+    elif character.langcore is not None:
+        raise PersonaError("仅 langcore 角色可以配置 LangCore 模型。")
     return PersonaRecord(character=character, directory=directory, source=source, files=frozenset(files))
 
 
@@ -337,6 +543,7 @@ class PersonaRegistry:
         web_root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2])) / "web"
         self.builtin_dir = builtin_dir if builtin_dir is not None else web_root / "public" / "assets" / "personas"
         self.user_dir = data_dir / "personas"
+        self.placeholder_portrait = web_root / "public" / "assets" / "persona-placeholder.png"
 
     def _builtin(self, persona_id: str) -> bool:
         return (self.builtin_dir / persona_id).is_dir()
@@ -389,25 +596,28 @@ class PersonaRegistry:
         path = _regular_file(record.directory, relative, set(_ASSET_TYPES))
         return path, _ASSET_TYPES[path.suffix.lower()]
 
-    def _validated_package(self, package: Path) -> PersonaRecord:
+    def _validated_package(self, package: Path, *, inp_info: _InochiInfo | None = None) -> PersonaRecord:
         try:
-            record = _read_package(package, "user")
+            record = _read_package(package, "user", inp_info=inp_info)
         except PersonaError:
             raise
         except (ValueError, OSError) as error:
-            raise PersonaError("角色配置或 Live2D 模型 JSON 格式不正确。") from error
+            raise PersonaError("角色配置或模型 JSON 格式不正确。") from error
         return record
 
     @contextmanager
     def _prepare_package(
-        self, draft: PersonaDraft, *, zip_data: bytes | None, images: dict[str, tuple[str, bytes]] | None,
+        self, draft: PersonaDraft, *, zip_data: bytes | None = None,
+        images: dict[str, tuple[str, bytes]] | None = None,
+        model: tuple[str, bytes] | None = None, portrait: tuple[str, bytes] | None = None,
     ) -> Iterator[PersonaRecord]:
         if _is_link(self.user_dir):
             raise PersonaError("本机角色目录不能是符号链接。")
         self.user_dir.mkdir(parents=True, exist_ok=True)
-        if (zip_data is None) == (images is None):
-            raise PersonaError("请选择六张差分图，或上传一份 Live2D ZIP。")
+        if sum(upload is not None for upload in (zip_data, images, model)) != 1 or (portrait is not None and model is None):
+            raise PersonaError("请选择六张差分图、一份 .inp 模型或一份角色 ZIP；只有 .inp 可另传静态图。")
         fields = draft.model_dump(exclude_unset=True, exclude_none=True)
+        inp_info = None
         with tempfile.TemporaryDirectory(prefix=".persona-import-", dir=self.user_dir) as temporary:
             staging = Path(temporary)
             if zip_data is not None:
@@ -416,12 +626,37 @@ class PersonaRegistry:
                     original = _Character.model_validate_json(_read_json(package / "character.json"))
                 except ValueError as error:
                     raise PersonaError("ZIP 中的 character.json 不符合角色包规范。") from error
-                if original.rig_type != "live2d":
-                    raise PersonaError("此 ZIP 不是 Live2D 角色包。")
+                if original.rig_type not in {"live2d", "inochi2d"}:
+                    raise PersonaError("角色 ZIP 必须包含 Inochi2D 或 Live2D 模型。")
                 manifest = original.model_dump(exclude_none=True)
                 voice = original.voice if isinstance(original.voice, VoiceProfile) else VoiceProfile(
                     style_prompt=original.voice or "",
                 )
+            elif model is not None:
+                package = staging
+                filename, model_data = model
+                inp_info = _inspect_inp(model_data)
+                (package / "model.inp").write_bytes(model_data)
+                image = "portrait.png"
+                if portrait is not None:
+                    portrait_name, portrait_data = portrait
+                    suffix = Path(portrait_name).suffix.lower()
+                    if suffix not in _RASTER or not _image_header(portrait_data[:12], suffix):
+                        raise PersonaError("静态图必须是 PNG 或 WebP。")
+                    if len(portrait_data) > _MAX_ASSET_BYTES:
+                        raise PersonaError("静态图不得超过 24 MiB。")
+                    image = "portrait" + suffix
+                    (package / image).write_bytes(portrait_data)
+                elif inp_info.thumbnail_png is not None:
+                    (package / image).write_bytes(inp_info.thumbnail_png)
+                else:
+                    shutil.copyfile(self.placeholder_portrait, package / image)
+                manifest = {
+                    "id": "custom_" + uuid4().hex[:12], "name": inp_info.name or Path(filename).stem.strip()[:60] or "我的教师",
+                    "rig_type": "inochi2d", "inochi2d": {"model": "model.inp"},
+                    "portrait": image, "sprites": {"neutral": image},
+                }
+                voice = VoiceProfile()
             else:
                 assert images is not None
                 if set(images) != set(EXPRESSION_LABELS) or not draft.name:
@@ -448,13 +683,14 @@ class PersonaRegistry:
                 key: fields[key] for key in VoiceProfile.model_fields if key in fields
             }).model_dump()
             _write_manifest(package, manifest)
-            yield self._validated_package(package)
+            yield self._validated_package(package, inp_info=inp_info)
 
     def import_package(
         self, draft: PersonaDraft, *, zip_data: bytes | None = None,
         images: dict[str, tuple[str, bytes]] | None = None,
+        model: tuple[str, bytes] | None = None, portrait: tuple[str, bytes] | None = None,
     ) -> PersonaRecord:
-        with self._prepare_package(draft, zip_data=zip_data, images=images) as record:
+        with self._prepare_package(draft, zip_data=zip_data, images=images, model=model, portrait=portrait) as record:
             persona_id = record.character.id
             destination = self.user_dir / persona_id
             if self._builtin(persona_id) or destination.exists() or _is_link(destination):
@@ -467,14 +703,18 @@ class PersonaRegistry:
                 raise
             return PersonaRecord(record.character, destination, record.source, record.files)
 
-    def preview_archive(self, draft: PersonaDraft, zip_data: bytes) -> dict:
-        with self._prepare_package(draft, zip_data=zip_data, images=None) as record:
-            portrait, media_type = self.asset(record, record.character.portrait)
+    def preview_package(
+        self, draft: PersonaDraft, *, zip_data: bytes | None = None,
+        model: tuple[str, bytes] | None = None, portrait: tuple[str, bytes] | None = None,
+    ) -> dict:
+        with self._prepare_package(draft, zip_data=zip_data, model=model, portrait=portrait) as record:
+            portrait_file, media_type = self.asset(record, record.character.portrait)
             thumbnail = None
-            if portrait.stat().st_size <= 2 * 1024 * 1024:
-                thumbnail = f"data:{media_type};base64,{b64encode(portrait.read_bytes()).decode('ascii')}"
+            if portrait_file.stat().st_size <= 2 * 1024 * 1024:
+                thumbnail = f"data:{media_type};base64,{b64encode(portrait_file.read_bytes()).decode('ascii')}"
             return {"id": record.character.id, "name": record.character.name,
                     "description": record.description, "portrait": thumbnail,
+                    "rig_type": record.character.rig_type,
                     "voice": record.voice.model_dump()}
 
     def delete(self, persona_id: str) -> None:

@@ -27,6 +27,7 @@ from ..models.learner_state import (
 )
 from ..models.lesson_blueprint import CoursePlan, LessonBlueprint, PracticePreference
 from ..models.session import JobRecord, PracticeProblem, SessionState, UsageRecord
+from .jsonl_store import JsonlSessionStore
 
 
 _REVIEW_INTERVALS = (1, 3, 7, 21)
@@ -72,8 +73,9 @@ def _review_schedule(
 class SQLiteStore:
     """Thread-safe local SQLite store with WAL mode and code-enforced P2 Evidence Gate."""
 
-    def __init__(self, db_path: Path) -> None:
+    def __init__(self, db_path: Path, *, session_log: JsonlSessionStore | None = None) -> None:
         self.db_path = Path(db_path)
+        self._session_log = session_log
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_schema()
 
@@ -105,6 +107,11 @@ class SQLiteStore:
                     learner_id TEXT PRIMARY KEY,
                     profile_json TEXT NOT NULL,
                     updated_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS learner_memory_resets (
+                    learner_id TEXT PRIMARY KEY,
+                    reset_at TEXT NOT NULL
                 );
 
                 CREATE TABLE IF NOT EXISTS knowledge_states (
@@ -350,6 +357,39 @@ class SQLiteStore:
             )
         return updated
 
+    _LEARNER_TABLES = (
+        "learners", "knowledge_states", "concept_review_topics", "evidence_records",
+        "misconceptions", "propositions", "reasoning_chains", "user_insights",
+    )
+
+    def clear_learner_memory(self, learner_id: str) -> dict[str, int]:
+        """Delete one learner's L1-L4 memory. Courses and sessions are left untouched."""
+        removed: dict[str, int] = {}
+        with self._conn() as conn:
+            for table in self._LEARNER_TABLES:
+                removed[table] = conn.execute(f"DELETE FROM {table} WHERE learner_id = ?", (learner_id,)).rowcount
+            conn.execute("""
+                INSERT INTO learner_memory_resets (learner_id, reset_at) VALUES (?, ?)
+                ON CONFLICT(learner_id) DO UPDATE SET reset_at = excluded.reset_at
+                """, (learner_id, _utc_iso()))
+        return removed
+
+    def learner_memory_reset_at(self, learner_id: str) -> datetime | None:
+        with self._conn() as conn:
+            row = conn.execute("SELECT reset_at FROM learner_memory_resets WHERE learner_id = ?", (learner_id,)).fetchone()
+        return _parse_dt(row["reset_at"]) if row else None
+
+    def clear_all_user_data(self) -> dict[str, int]:
+        """Delete every row of every table (memory, courses, sessions, documents). The schema is kept."""
+        removed: dict[str, int] = {}
+        with self._conn() as conn:
+            tables = [row["name"] for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+            )]
+            for table in tables:
+                removed[table] = conn.execute(f'DELETE FROM "{table}"').rowcount
+        return removed
+
     # -------- L2: Evidence-Gated Knowledge State & Misconceptions --------
     def apply_gated_mastery_update(
         self,
@@ -358,6 +398,9 @@ class SQLiteStore:
         *,
         session_id: str,
         turn_id: str | None = None,
+        evidence_at: datetime | None = None,
+        misconception_quote: str = "",
+        misconception_at: datetime | None = None,
         topic: str | None = None,
         now: datetime | None = None,
         already_reviewed: bool = False,
@@ -394,6 +437,7 @@ class SQLiteStore:
             return self._apply_gated_mastery_update(
                 conn, learner_id, update, session_id=session_id, turn_id=turn_id,
                 topic=topic, now=now or datetime.now(timezone.utc), already_reviewed=already_reviewed,
+                evidence_at=evidence_at, misconception_quote=misconception_quote, misconception_at=misconception_at,
             )
 
     @staticmethod
@@ -408,6 +452,9 @@ class SQLiteStore:
         now: datetime,
         review_grade: Literal["passed", "partial", "failed"] | None = None,
         already_reviewed: bool = False,
+        evidence_at: datetime | None = None,
+        misconception_quote: str = "",
+        misconception_at: datetime | None = None,
     ) -> tuple[GateDecision, KnowledgeConceptState]:
         decision = EvidenceGate.evaluate_update(update)
         ev_id = f"ev_{uuid.uuid4().hex[:12]}"
@@ -460,8 +507,8 @@ class SQLiteStore:
                     learner_id,
                     update.concept_id,
                     update.misconception_detected,
-                    quote,
-                    now.isoformat(),
+                    misconception_quote,
+                    _utc_iso(misconception_at or now),
                 ),
             )
             if final_status == "mastered":
@@ -472,9 +519,19 @@ class SQLiteStore:
         next_review_at = _parse_dt(row["next_review_at"]) if row else None
         if update.misconception_detected or review_grade == "failed":
             interval_days, review_count, next_review_at = _review_schedule(interval_days, review_count, False, now)
-        elif not already_reviewed and review_grade in (None, "passed") and decision.gate_passed and decision.final_status == "mastered":
-            interval_days, review_count, next_review_at = _review_schedule(interval_days, review_count, True, now)
-            conn.execute("UPDATE evidence_records SET review_advanced = 1 WHERE evidence_id = ?", (ev_id,))
+        elif review_grade in (None, "passed") and decision.gate_passed and decision.final_status == "mastered":
+            if not already_reviewed:
+                interval_days, review_count, next_review_at = _review_schedule(interval_days, review_count, True, now)
+                conn.execute("UPDATE evidence_records SET review_advanced = 1 WHERE evidence_id = ?", (ev_id,))
+            # A known answer time can establish a repair even if warmup already advanced the schedule.
+            if evidence_at is not None or not already_reviewed:
+                conn.execute(
+                    """
+                    UPDATE misconceptions SET resolved = 1, resolved_at = ?
+                    WHERE learner_id = ? AND concept_id = ? AND resolved = 0 AND first_seen_at < ?
+                    """,
+                    (_utc_iso(now), learner_id, update.concept_id, _utc_iso(evidence_at or now)),
+                )
         if topic is None:
             lesson = conn.execute("SELECT topic FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
             topic = lesson["topic"] if lesson else None
@@ -754,6 +811,9 @@ class SQLiteStore:
                 ).fetchone()
                 if target is None:
                     return False
+                if target["user_edited"]:
+                    # A consolidation must not rewrite or replace a learner's correction.
+                    return False
 
             normalized_summary = " ".join(summary.casefold().split())
             peers = conn.execute(
@@ -820,6 +880,7 @@ class SQLiteStore:
         pinned: bool | None = None,
     ) -> UserInsight | None:
         with self._conn() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             row = conn.execute(
                 "SELECT * FROM user_insights WHERE learner_id = ? AND insight_id = ? AND deleted = 0",
                 (learner_id, insight_id),
@@ -898,9 +959,8 @@ class SQLiteStore:
                 row = conn.execute(
                     "SELECT profile_json FROM learners WHERE learner_id = ?", (learner_id,),
                 ).fetchone()
-                if row is None:
-                    return LearnerState(profile=LearnerProfile(learner_id=learner_id))
-                profile = LearnerProfile.model_validate_json(row["profile_json"])
+                profile = (LearnerProfile.model_validate_json(row["profile_json"])
+                           if row is not None else LearnerProfile(learner_id=learner_id))
             ks_rows = conn.execute(
                 "SELECT * FROM knowledge_states WHERE learner_id = ?",
                 (learner_id,),
@@ -1143,44 +1203,77 @@ class SQLiteStore:
     def list_recent_learner_topics(
         self, learner_id: str, *, exclude_session_id: str | None = None, limit: int = 4,
     ) -> list[str]:
-        topics: list[str] = []
+        reset_at = self.learner_memory_reset_at(learner_id)
         with self._conn() as conn:
             rows = conn.execute(
                 """
-                SELECT topic FROM sessions
+                SELECT session_id, topic, json_extract(data_json, '$.created_at') AS created_at
+                FROM sessions
                 WHERE learner_id = ? AND session_id IS NOT ?
                   AND COALESCE(json_extract(data_json, '$.kind'), 'teaching') != 'practice'
+                  AND updated_at > ?
                 ORDER BY updated_at DESC, session_id
                 """,
-                (learner_id, exclude_session_id),
-            )
+                (learner_id, exclude_session_id, _utc_iso(reset_at) if reset_at is not None else ""),
+            ).fetchall()
+        topics = (row["topic"].strip() for row in rows)
+        if reset_at is not None:
+            active_topics: list[tuple[datetime, str]] = []
             for row in rows:
-                if len(topics) >= limit:
-                    break
-                topic = row["topic"].strip()
-                if topic and topic not in topics:
-                    topics.append(topic)
-        return topics
+                created_at = _parse_dt(row["created_at"])
+                # Settings changes update the session row, but only a new lesson or a learner turn repopulates recall.
+                learner_turns = self._learner_turn_times(row["session_id"], after=reset_at)
+                if created_at is not None and created_at > reset_at:
+                    learner_turns.append(created_at)
+                if learner_turns:
+                    active_topics.append((max(learner_turns), row["topic"].strip()))
+            active_topics.sort(key=lambda activity: activity[0], reverse=True)
+            topics = (topic for _, topic in active_topics)
+        return list(dict.fromkeys(topic for topic in topics if topic))[:max(0, limit)]
+
+    def _learner_turn_times(self, session_id: str, *, after: datetime | None) -> list[datetime]:
+        if self._session_log is None:
+            return []
+        return [message.created_at for message in self._session_log.read_visible_messages(session_id, after=after)
+                if message.role == "user"]
 
     def find_unconsolidated_session(
-        self, learner_id: str, *, exclude_session_id: str | None = None,
+        self, learner_id: str, *, exclude_session_id: str | None = None, min_learner_turns: int = 0,
     ) -> str | None:
+        reset_at = self.learner_memory_reset_at(learner_id)
         with self._conn() as conn:
-            row = conn.execute(
+            rows = conn.execute(
                 """
-                SELECT s.session_id FROM sessions s
+                SELECT s.session_id, (
+                    SELECT MAX(json_extract(j.data_json, '$.created_at'))
+                    FROM background_jobs j
+                    WHERE j.session_id = s.session_id AND j.job_type = 'consolidate_memory' AND j.status = 'completed'
+                ) AS last_completed_job_at
+                FROM sessions s
                 WHERE s.learner_id = ? AND s.session_id IS NOT ?
                   AND COALESCE(json_extract(s.data_json, '$.kind'), 'teaching') != 'practice'
                   AND NOT EXISTS (
                       SELECT 1 FROM background_jobs j
                       WHERE j.session_id = s.session_id AND j.job_type = 'consolidate_memory'
-                        AND j.status IN ('queued', 'running', 'completed')
+                        AND j.status IN ('queued', 'running')
                   )
-                ORDER BY s.updated_at DESC, s.session_id LIMIT 1
+                ORDER BY s.updated_at DESC, s.session_id
                 """,
                 (learner_id, exclude_session_id),
-            ).fetchone()
-        return row["session_id"] if row else None
+            ).fetchall()
+        for row in rows:
+            session_id = row["session_id"]
+            submitted_at = _parse_dt(row["last_completed_job_at"])
+            if reset_at is None and submitted_at is not None:
+                continue
+            if reset_at is not None or min_learner_turns:
+                # Only turns newer than the reset and its completed job coverage count towards another run.
+                cutoff = max(reset_at, submitted_at) if reset_at is not None and submitted_at is not None else reset_at
+                learner_turns = self._learner_turn_times(session_id, after=cutoff)
+                if len(learner_turns) < max(1, min_learner_turns):
+                    continue
+            return session_id
+        return None
 
     @staticmethod
     def _write_practice_problem(conn: sqlite3.Connection, problem: PracticeProblem) -> None:

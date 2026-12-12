@@ -205,3 +205,80 @@ async def test_new_course_silently_queues_one_eligible_prior_lesson(tmp_path, mo
     interview_job, = store.list_jobs(new.session_id)
     assert interview_job.job_type == "consolidate_memory"
     assert (await runtime.jobs.await_job(interview_job.job_id)).status == "completed"
+
+
+async def test_memory_reset_recall_distinguishes_learner_turns_from_mode_changes(tmp_path: Path) -> None:
+    runtime = _runtime(tmp_path)
+    old, _ = await runtime.create_session(topic="几何光学", learner_id="student")
+    _append_message(runtime, old.session_id, "这是清除前保留在课堂里的作答。")
+    runtime.reset_user_data("memory", old.learner_id)
+    await runtime.aclose()
+
+    reopened = _runtime(tmp_path)
+    try:
+        updated = reopened.update_control_mode(old.session_id, "self_directed")
+        assert updated.control_mode == "self_directed"
+        _append_message(reopened, old.session_id, "这是助教发言。", role="assistant")
+        _append_message(reopened, old.session_id, "这是内部记录。", visibility="internal")
+        fresh, _ = await reopened.create_session(topic="恒星光谱", learner_id=old.learner_id)
+        assert reopened.sqlite_store.list_recent_learner_topics(old.learner_id) == [fresh.topic]
+        assert len(reopened.jsonl_store.read_messages(old.session_id)) == 3
+
+        await reopened.submit_turn(old.session_id, "通过画光路图，我理解了为什么光线会偏转。")
+        await reopened.wait_for_turn(old.session_id)
+        assert reopened.sqlite_store.list_recent_learner_topics(old.learner_id) == [old.topic, fresh.topic]
+    finally:
+        await reopened.aclose()
+
+
+async def test_memory_reset_consolidates_only_new_turns_from_eligible_prior_lesson(tmp_path, monkeypatch) -> None:
+    runtime = _runtime(tmp_path)
+    old, _ = await runtime.create_session(topic="数据库索引", learner_id="student")
+    _append_message(runtime, old.session_id, "清除前：学过计算机网络。")
+    before_reset = runtime.jobs.submit_memory_consolidation(old.session_id)
+    assert (await runtime.jobs.await_job(before_reset.job_id)).status == "completed"
+    runtime.reset_user_data("memory", old.learner_id)
+    await runtime.aclose()
+
+    reopened = _runtime(tmp_path)
+    provider, _ = reopened.registry.get_provider()
+    original_complete = provider.complete
+    transcripts: list[str] = []
+
+    async def capture_memory(*, messages, **kwargs):
+        if "OUTPUT_ROLE: MEMORY_CONSOLIDATOR" not in messages[0].content:
+            return await original_complete(messages=messages, **kwargs)
+        transcripts.append(messages[-1].content)
+        return LLMResult(content='{"background_addition":"维护过数据库索引"}')
+
+    async def interview(course_id: str):
+        return await reopened.interview_course(
+            learner_id=old.learner_id, course_id=course_id, topic_hint="恒星光谱",
+            history=[{"role": "user", "content": "我想学恒星光谱。"}], source_doc_ids=[],
+        )
+
+    monkeypatch.setattr(provider, "complete", capture_memory)
+    try:
+        no_new_turns = reopened.jobs.submit_memory_consolidation(old.session_id)
+        assert (await reopened.jobs.await_job(no_new_turns.job_id)).status == "completed"
+        assert transcripts == []
+        placeholder, _ = await reopened.create_session(topic="几何光学", learner_id=old.learner_id)
+
+        new_answers = ["我维护过数据库索引。", "这是因为查询要少读磁盘。", "但索引也会占用空间。"]
+        for answer in new_answers:
+            _append_message(reopened, old.session_id, answer)
+        await interview("astronomy_course")
+        jobs = reopened.sqlite_store.list_jobs(old.session_id)
+        new_job, = [job for job in jobs if job.job_id not in (before_reset.job_id, no_new_turns.job_id)]
+        assert (await reopened.jobs.await_job(new_job.job_id)).status == "completed"
+        assert transcripts == ["\n".join(f"USER: {answer}" for answer in new_answers)]
+        assert reopened.sqlite_store.get_or_create_learner(old.learner_id).background == "维护过数据库索引"
+        assert reopened.sqlite_store.list_jobs(placeholder.session_id) == []
+
+        await interview("astronomy_course")
+        assert {job.job_id for job in reopened.sqlite_store.list_jobs(old.session_id)} == {job.job_id for job in jobs}
+        _append_message(reopened, old.session_id, "我还想试试哈希索引。")
+        await interview("astronomy_course")
+        assert {job.job_id for job in reopened.sqlite_store.list_jobs(old.session_id)} == {job.job_id for job in jobs}
+    finally:
+        await reopened.aclose()

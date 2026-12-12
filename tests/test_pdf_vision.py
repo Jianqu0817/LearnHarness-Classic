@@ -8,8 +8,10 @@ import re
 import sqlite3
 import struct
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from pathlib import Path
+from threading import Event
 
 import pytest
 from fastapi.testclient import TestClient
@@ -17,9 +19,10 @@ from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 from src.api.app import create_app
+from src.grounding import pdf_vision
 from src.grounding.document_store import GroundingDocument
 from src.grounding.pdf_vision import PdfVisionService
-from src.harness.providers.base import StreamDelta
+from src.harness.providers.base import LLMResult, StreamDelta
 from src.harness.providers.registry import HarnessSettings
 from src.harness.runtime import LearningHarnessRuntime
 from src.harness.tools_pdf import blackboard_put_figure
@@ -97,6 +100,41 @@ def test_render_and_crop_reuse_the_png_cache(pdf) -> None:
     assert len(list(service.snapshots_dir.glob("*.png"))) == 2
 
 
+def test_reset_waits_for_pdf_snapshot_before_removing_document_and_image(runtime, monkeypatch):
+    raster_ready = Event()
+    publish = Event()
+    encode_png = pdf_vision._encode_png
+
+    def pause_before_publishing(bitmap):
+        png = encode_png(bitmap)
+        raster_ready.set()
+        assert publish.wait(10), "test did not release the PDF render"
+        return png
+
+    monkeypatch.setattr(pdf_vision, "_encode_png", pause_before_publishing)
+    reset = "/api/learners/default_learner/reset-data"
+    payload = {"scope": "all", "confirm": True}
+    with TestClient(create_app(runtime=runtime), base_url="http://127.0.0.1", client=("127.0.0.1", 50000)) as client:
+        files = {"file": ("Test paper.pdf", make_pdf(), "application/pdf")}
+        original = client.post("/api/grounding/upload", files=files).raise_for_status().json()
+        doc = f"/api/grounding/{original['doc_id']}"
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            crop = pool.submit(client.post, f"{doc}/pdf/crop", json={"page": 1, "bbox": [0.125, 0.125, 0.376, 0.375]})
+            try:
+                assert raster_ready.wait(10)
+                assert client.post(reset, json=payload).status_code == 409
+                assert client.get(doc).status_code == 200
+            finally:
+                publish.set()
+            image_url = crop.result(timeout=10).raise_for_status().json()["image_url"]
+        assert client.get(image_url).status_code == 200
+        assert client.post(reset, json=payload).status_code == 200
+        assert client.get(doc).status_code == 404
+        assert client.get(image_url).status_code == 404
+        replacement = client.post("/api/grounding/upload", files=files).raise_for_status().json()
+        assert client.get(f"/api/grounding/{replacement['doc_id']}/pdf/pages/1").status_code == 200
+
+
 def test_rejects_invalid_bounds_and_unsafe_paths(pdf) -> None:
     service, client, doc_id = pdf
     for bbox in ([0, 0, 0, 1], [-0.1, 0, 1, 1], [0, 0.7, 1, 0.3], [0, 0, 1, 2]):
@@ -142,6 +180,63 @@ def test_upload_rejects_unreadable_or_empty_material_before_persisting(runtime) 
     assert list(runtime.grounding.grounding_dir.iterdir()) == []
     with sqlite3.connect(runtime.data_dir / "learnharness.db") as conn:
         assert conn.execute("SELECT count(*) FROM source_documents").fetchone() == (0,)
+
+
+@pytest.mark.parametrize(("reason", "content"), [("length", '{"ready": true,'), ("max_tokens", "")])
+def test_truncated_interview_with_pdf_can_confirm_and_prepare_the_original_draft(
+    runtime, monkeypatch, reason, content,
+) -> None:
+    provider = runtime.registry._fake
+    complete = provider.complete
+    calls = []
+    original = "我想要了解这个文章的内容，因为我的论文里面需要用到相关的理论和方法"
+    goal = "读懂这篇论文的理论和方法，并判断怎么用到自己的论文"
+
+    async def model(**kwargs):
+        system = kwargs["messages"][0].content
+        if "OUTPUT_ROLE: COURSE_INTAKE" in system:
+            calls.append("intake")
+            return LLMResult(content=content, stop_reason=reason, prompt_tokens=120, completion_tokens=32)
+        calls.append("designer")
+        brief = json.loads(kwargs["messages"][-1].content)
+        assert goal in brief["intake_brief"]
+        assert "从必要背景" in brief["intake_brief"] and "2610.41359v1.pdf" in brief["intake_brief"]
+        return await complete(**kwargs)
+
+    async def unexpected_research(*args, **kwargs):
+        pytest.fail("Recovering a draft must not opt the learner into web research")
+
+    monkeypatch.setattr(provider, "complete", model)
+    monkeypatch.setattr(runtime, "research_for_course", unexpected_research)
+    with TestClient(create_app(runtime=runtime)) as client:
+        course_id = client.post("/api/courses/intake").raise_for_status().json()["course_id"]
+        route = f"/api/courses/intake/{course_id}"
+        attachment = client.post(
+            "/api/grounding/upload", data={"course_id": course_id},
+            files={"file": ("2610.41359v1.pdf", make_pdf(), "application/pdf")},
+        ).raise_for_status().json()
+        result = client.post(route + "/messages", json={"message": original}).raise_for_status().json()["view"]
+        assert result["recovery"]["reason"] == "length"
+        assert result["recovery"]["goal"] == original and result["recovery"]["scenario"] == "paper"
+        assert result["source_doc_ids"] == [attachment["doc_id"]]
+        assert client.get(route).raise_for_status().json() == result
+        assert client.post(route + "/prepare").status_code == 409
+        assert calls == ["intake"]
+        assert runtime.sqlite_store.get_session_usage_summary(course_id)["total_tokens"] == 152
+
+        proposal = {
+            "updated_at": result["updated_at"], "topic": "论文中的理论与方法", "goal": goal,
+            "starting_point": "background", "scenario": "paper", "target_depth": "apply",
+        }
+        confirmed = client.post(route + "/confirm", json=proposal).raise_for_status().json()
+        assert confirmed["phase"] == "ready" and not confirmed["decision"]["needs_web_research"]
+        assert confirmed["recovery"] is None and calls == ["intake"]
+        assert client.post(route + "/confirm", json=proposal).status_code == 409
+        assert [message["content"] for message in confirmed["messages"]].count(original) == 1
+        lesson = client.post(route + "/prepare").raise_for_status().json()
+        assert lesson["session_id"] == course_id
+        assert lesson["session"]["source_doc_ids"] == [attachment["doc_id"]]
+        assert calls == ["intake", "designer"]
 
 
 def test_local_pdf_citations_render_their_original_revision(runtime, tmp_path) -> None:

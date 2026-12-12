@@ -8,7 +8,7 @@ import logging
 import re
 import sys
 from asyncio import timeout
-from contextlib import ExitStack, asynccontextmanager, suppress
+from contextlib import ExitStack, asynccontextmanager, nullcontext, suppress
 from contextvars import ContextVar
 from email import policy
 from email.parser import BytesParser
@@ -33,6 +33,8 @@ from openai.types.chat import ChatCompletion
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 from pypdf.errors import PyPdfError
 from starlette.types import Send
+from starlette.concurrency import run_in_threadpool
+from starlette.responses import JSONResponse
 
 from ..agents.designer import BlueprintCompilationError, CoursePlanExhaustedError
 from ..agents.intake import IntakeDecisionError
@@ -41,17 +43,25 @@ from ..agents.practitioner import PracticeProtocolError
 from ..grounding.document_store import EmptyMaterialError, SensitivePathError
 from ..grounding.research import ResearchUnavailableError
 from ..harness.course_workspace import OPENING, CourseNotFoundError, CourseStateError, CourseWorkspace
-from ..harness.models.learner_state import InsightCategory
+from ..harness.models.course_intake import IntakeConfirmation
+from ..harness.models.session import JobRecord
+from ..harness.models.learner_state import InsightCategory, SelfReportedDomain, utc_now
+from ..harness.onboarding import OnboardingAnswers, OnboardingLimitError, profile_patch
 from ..harness.models.lesson_blueprint import ControlMode, PracticePreference, ScenarioType, TargetDepth
 from ..harness.models.ui_events import UIEvent
 from ..harness.output_filter import sanitize_user_text
 from ..harness.personas import DEFAULT_PERSONA, DEFAULT_SCENE, PresentationChoiceError
-from ..harness.projection import learner_blueprint, project_view
+from ..harness.projection import (
+    active_profile_factors, learner_blueprint, learner_course_plan, learner_insight, learner_memory,
+    learner_portrait, learner_session, project_view, teaching_roadmap_telemetry,
+)
 from ..harness.providers.anthropic_provider import AnthropicProvider
 from ..harness.providers.base import ModelSlot, ProviderConfigError, ProviderMessage
 from ..harness.providers.openai_compat import OpenAICompatProvider
 from ..harness.providers.registry import HarnessSettings, ProviderRegistry
-from ..harness.runtime import LearningHarnessRuntime, LessonProgressError, SessionBusyError, SessionNotFoundError
+from ..harness.runtime import (
+    RATE_LIMIT_MESSAGE, DataResetError, LearningHarnessRuntime, LessonProgressError, SessionBusyError, SessionNotFoundError,
+)
 from ..grounding.tts_minimax import MINIMAX_ENDPOINTS
 from .mock_scenario import stream_mock_paper_events
 from .routes_pdf import create_pdf_router
@@ -64,8 +74,8 @@ class CreateSessionRequest(BaseModel):
     topic: str
     learner_id: str = "default_learner"
     scenario: ScenarioType = "paper"
-    target_depth: TargetDepth = "apply"
-    control_mode: ControlMode = "guided"
+    target_depth: TargetDepth | None = None
+    control_mode: ControlMode | None = None
     persona_id: str = DEFAULT_PERSONA
     scene_id: str = DEFAULT_SCENE
     practice_preference: PracticePreference | None = None
@@ -110,6 +120,17 @@ class UpdateProfileRequest(BaseModel):
     pace_preference: str | None = None
     cognitive_style_summary: str | None = None
     style_notes: list[str] | None = None
+    interests: list[str] | None = None
+    personality_notes: str | None = None
+    teaching_style_preferences: list[str] | None = None
+    learning_habits: list[str] | None = None
+    friction_points: list[str] | None = None
+    self_reported_knowledge: list[SelfReportedDomain] | None = None
+
+
+class ResetDataRequest(BaseModel):
+    scope: Literal["memory", "all"]
+    confirm: bool = False
 
 
 class CreateInsightRequest(BaseModel):
@@ -137,7 +158,11 @@ class GroundingIngestRequest(BaseModel):
     file_path: str | None = None
 
 
+StagePalette = Literal["classic", "jade", "amber", "iris", "rose"]
+
+
 class PresentationSettings(BaseModel):
+    stage_palette: StagePalette = "classic"
     theme: Literal["light", "dark"] = "light"
     font_scale: float = Field(default=1.0, ge=0.9, le=1.3)
     default_persona_id: str = "zhipu_xiaoz"
@@ -155,6 +180,7 @@ class PresentationSettings(BaseModel):
 class SettingsPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    stage_palette: StagePalette | None = None
     theme: Literal["light", "dark"] | None = None
     font_scale: float | None = Field(default=None, ge=0.9, le=1.3)
     default_persona_id: str | None = None
@@ -460,6 +486,14 @@ def create_app(
         description="AG-UI SSE streaming runtime, 4-layer Learner Memory, and Tier 1 Grounding API.",
     )
     app.state.runtime = rt
+
+    @app.exception_handler(AnthropicStatusError)
+    @app.exception_handler(OpenAIStatusError)
+    async def model_service_error(_request: Request, exc: AnthropicStatusError | OpenAIStatusError) -> JSONResponse:
+        if exc.status_code == 429:
+            return JSONResponse({"detail": RATE_LIMIT_MESSAGE}, status_code=429)
+        return JSONResponse({"detail": f"模型服务请求失败（HTTP {exc.status_code}），请检查设置或稍后重试。"}, status_code=502)
+
     app.include_router(create_pdf_router(rt))
     app.include_router(create_personas_router(rt, local_guard=_local_settings_request))
     app.include_router(create_sandbox_router(rt), dependencies=[Depends(_local_settings_request)])
@@ -734,10 +768,21 @@ def create_app(
             raise HTTPException(409, str(exc)) from exc
         except ProviderConfigError as exc:
             raise HTTPException(503, str(exc)) from exc
-        except IntakeDecisionError as exc:
-            raise HTTPException(502, str(exc)) from exc
+        except IntakeDecisionError:
+            # The learner's message and recovery state are already saved in this draft.
+            pass
         view = workspace.view(course_id)
         return {"view": view, "decision": view["decision"]}
+
+    @app.post("/api/courses/intake/{course_id}/confirm")
+    async def confirm_course_intake(course_id: str, req: IntakeConfirmation) -> dict[str, Any]:
+        try:
+            workspace.confirm_intake(course_id, req)
+            return workspace.view(course_id)
+        except CourseNotFoundError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except CourseStateError as exc:
+            raise HTTPException(409, str(exc)) from exc
 
     @app.post("/api/courses/intake/{course_id}/prepare")
     async def prepare_course_intake(course_id: str, req: PrepareIntakeRequest | None = None) -> dict[str, Any]:
@@ -758,7 +803,7 @@ def create_app(
         except BlueprintCompilationError as exc:
             raise HTTPException(502, str(exc)) from exc
         session, blueprint = rt.get_session(session_id)
-        return {"session_id": session_id, "session": session.model_dump(mode="json"),
+        return {"session_id": session_id, "session": learner_session(session),
                 "blueprint": learner_blueprint(blueprint)}
 
     # -------- Sessions & Turns --------
@@ -768,9 +813,11 @@ def create_app(
             session, blueprint = await rt.create_session(**req.model_dump())
         except (PresentationChoiceError, ValidationError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except BlueprintCompilationError as exc:
+            raise HTTPException(502, str(exc)) from exc
         plan = rt.sqlite_store.get_course_plan(blueprint.plan_id)
-        return {"session": session.model_dump(mode="json"), "blueprint": learner_blueprint(blueprint),
-                "course_plan": plan.model_dump(mode="json") if plan else None}
+        return {"session": learner_session(session), "blueprint": learner_blueprint(blueprint),
+                "course_plan": learner_course_plan(plan) if plan else None}
 
     @app.post("/api/sessions/practice")
     async def practice_session(req: CreatePracticeRequest) -> dict[str, Any]:
@@ -782,7 +829,7 @@ def create_app(
             raise HTTPException(422, str(exc)) from exc
         except PracticeProtocolError as exc:
             raise HTTPException(502, str(exc)) from exc
-        return {"session": session.model_dump(mode="json"), "blueprint": learner_blueprint(blueprint), "problem": problem}
+        return {"session": learner_session(session), "blueprint": learner_blueprint(blueprint), "problem": problem}
 
     @app.post("/api/sessions/{session_id}/next-lesson")
     async def next_lesson(session_id: str) -> dict[str, Any]:
@@ -795,8 +842,8 @@ def create_app(
         except BlueprintCompilationError as exc:
             raise HTTPException(502, str(exc)) from exc
         view = learner_blueprint(blueprint)
-        return {"session": session.model_dump(mode="json"), "blueprint": view,
-                "adaptation_diff": view["adaptation_diff"], "course_plan": plan.model_dump(mode="json")}
+        return {"session": learner_session(session), "blueprint": view,
+                "adaptation_diff": view["adaptation_diff"], "course_plan": learner_course_plan(plan)}
 
     @app.get("/api/sessions/{session_id}/homework-pack")
     async def homework(session_id: str) -> dict[str, Any]:
@@ -812,7 +859,7 @@ def create_app(
     @app.get("/api/sessions")
     async def list_sessions() -> dict[str, Any]:
         sessions = rt.sqlite_store.list_sessions()
-        return {"sessions": [s.model_dump(mode="json") for s in sessions]}
+        return {"sessions": [learner_session(session) for session in sessions]}
 
     @app.get("/api/sessions/{session_id}")
     async def get_session(session_id: str) -> dict[str, Any]:
@@ -831,7 +878,13 @@ def create_app(
         if session.kind == "practice":
             view["problem"] = rt.practitioner.active_problem(session)
         elif blueprint.plan_id:
-            view["course_plan"] = rt.sqlite_store.get_course_plan(blueprint.plan_id)
+            plan = rt.sqlite_store.get_course_plan(blueprint.plan_id)
+            view["course_plan"] = learner_course_plan(plan) if plan else None
+        learner = rt.sqlite_store.get_full_learner_state(session.learner_id, create_if_missing=False)
+        view["active_profile"] = active_profile_factors(learner, session.topic)
+        view["teaching_telemetry"] = teaching_roadmap_telemetry(
+            session, blueprint, rt.kb_loader, rt._teaching_directive(session, blueprint) if session.kind == "teaching" else None,
+        )
         view["usage"] = rt.sqlite_store.get_session_usage_summary(session_id)
         return view
 
@@ -839,7 +892,7 @@ def create_app(
     async def update_mode(session_id: str, req: ControlModeRequest) -> dict[str, Any]:
         try:
             updated = rt.update_control_mode(session_id, req.control_mode)
-            return {"session": updated.model_dump(mode="json")}
+            return {"session": learner_session(updated)}
         except SessionNotFoundError:
             raise HTTPException(status_code=404, detail=f"Session '{session_id}' not found")
 
@@ -900,6 +953,22 @@ def create_app(
         return {"side_chats": [{**s.model_dump(mode="json"), "answer": sanitize_user_text(s.answer)} for s in items]}
 
     # -------- Post-Session Assessment, Memory Consolidation & Compaction --------
+    def public_job(job: JobRecord | None) -> dict[str, Any] | None:
+        if job is None:
+            return None
+        data = job.model_dump(mode="json")
+        if job.error:
+            # Old job errors may include provider payloads and raw schema diagnostics.
+            if job.error == RATE_LIMIT_MESSAGE or "Error code: 429" in job.error:
+                data["error"] = RATE_LIMIT_MESSAGE
+            elif "输出上限" in job.error:
+                data["error"] = "模型输出达到长度上限，未生成完整结果。请提高输出上限后重试。"
+            elif job.job_type == "assess":
+                data["error"] = "本次评估未完成，没有生成新报告。请重试。"
+            else:
+                data["error"] = "本次学习记忆未更新，请稍后重试。"
+        return data
+
     @app.post("/api/sessions/{session_id}/assess")
     async def assess_session(session_id: str, wait: bool = Query(default=False)) -> dict[str, Any]:
         try:
@@ -914,14 +983,23 @@ def create_app(
             j_assess = await rt.jobs.await_job(j_assess.job_id) or j_assess
             j_mem = await rt.jobs.await_job(j_mem.job_id) or j_mem
         return {
-            "assessment_job": j_assess.model_dump(mode="json"),
-            "memory_job": j_mem.model_dump(mode="json"),
+            "assessment_job": public_job(j_assess),
+            "memory_job": public_job(j_mem),
         }
 
     @app.get("/api/sessions/{session_id}/reports")
     async def list_reports(session_id: str) -> dict[str, Any]:
         reports = rt.sqlite_store.list_assessment_reports(session_id)
-        return {"reports": [r.model_dump(mode="json") for r in reports]}
+        latest, last_answer = rt.lesson_jobs(session_id)
+
+        def current(kind: str) -> bool:
+            job = latest.get(kind)
+            return job is not None and last_answer is not None and job.created_at >= last_answer
+
+        return {"reports": [r.model_dump(mode="json") for r in reports],
+                "assessment_current": current("assess"), "memory_current": current("consolidate_memory"),
+                "assessment_job": public_job(latest.get("assess")),
+                "memory_job": public_job(latest.get("consolidate_memory"))}
 
     @app.post("/api/sessions/{session_id}/compact")
     async def compact_session(session_id: str) -> dict[str, Any]:
@@ -939,8 +1017,8 @@ def create_app(
 
     @app.get("/api/learners/{learner_id}/memory")
     async def get_learner_memory(learner_id: str) -> dict[str, Any]:
-        state = rt.sqlite_store.get_full_learner_state(learner_id)
-        return state.model_dump(mode="json")
+        state = rt.sqlite_store.get_full_learner_state(learner_id, create_if_missing=False)
+        return learner_memory(state)
 
     @app.patch("/api/learners/{learner_id}/memory/profile")
     async def update_learner_profile(learner_id: str, req: UpdateProfileRequest) -> dict[str, Any]:
@@ -949,7 +1027,7 @@ def create_app(
             updated = rt.sqlite_store.update_profile(learner_id, patch)
         except ValidationError as exc:
             raise HTTPException(422, exc.errors(include_input=False)[0]["msg"]) from exc
-        return {"profile": updated.model_dump(mode="json")}
+        return {"profile": learner_portrait(updated)}
 
     @app.post("/api/learners/{learner_id}/memory/insights")
     async def add_learner_insight(learner_id: str, req: CreateInsightRequest) -> dict[str, Any]:
@@ -962,7 +1040,7 @@ def create_app(
             pinned=req.pinned,
             user_edited=True,
         )
-        return {"insight": ins.model_dump(mode="json")}
+        return {"insight": learner_insight(ins)}
 
     @app.patch("/api/learners/{learner_id}/memory/insights/{insight_id}")
     async def patch_learner_insight(
@@ -973,7 +1051,7 @@ def create_app(
         )
         if updated is None:
             raise HTTPException(status_code=404, detail="Insight not found")
-        return {"insight": updated.model_dump(mode="json")}
+        return {"insight": learner_insight(updated)}
 
     @app.delete("/api/learners/{learner_id}/memory/insights/{insight_id}")
     async def delete_learner_insight(learner_id: str, insight_id: str) -> dict[str, Any]:
@@ -981,6 +1059,47 @@ def create_app(
         if not ok:
             raise HTTPException(status_code=404, detail="Insight not found")
         return {"deleted": True, "insight_id": insight_id}
+
+    # -------- First-run onboarding & data reset --------
+    def _onboarding_status(profile: Any) -> str:
+        if profile.onboarding_completed_at:
+            return "completed"
+        return "skipped" if profile.onboarding_skipped_at else "pending"
+
+    @app.get("/api/learners/{learner_id}/onboarding")
+    async def get_onboarding(learner_id: str) -> dict[str, Any]:
+        profile = rt.sqlite_store.get_full_learner_state(learner_id, create_if_missing=False).profile
+        return {"status": _onboarding_status(profile), "profile": profile.model_dump(mode="json")}
+
+    @app.post("/api/learners/{learner_id}/onboarding")
+    async def submit_onboarding(learner_id: str, answers: OnboardingAnswers) -> dict[str, Any]:
+        current = rt.sqlite_store.get_or_create_learner(learner_id)
+        try:
+            updated = rt.sqlite_store.update_profile(learner_id, profile_patch(answers, current))
+        except OnboardingLimitError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except ValidationError as exc:
+            raise HTTPException(422, exc.errors(include_input=False)[0]["msg"]) from exc
+        return {"status": "completed", "profile": updated.model_dump(mode="json")}
+
+    @app.post("/api/learners/{learner_id}/onboarding/skip")
+    async def skip_onboarding(learner_id: str) -> dict[str, Any]:
+        profile = rt.sqlite_store.get_or_create_learner(learner_id)
+        if not profile.onboarding_completed_at:
+            profile = rt.sqlite_store.update_profile(learner_id, {"onboarding_skipped_at": utc_now()})
+        return {"status": _onboarding_status(profile), "profile": profile.model_dump(mode="json")}
+
+    @app.post("/api/learners/{learner_id}/reset-data", dependencies=[Depends(_local_settings_request)])
+    async def reset_learner_data(learner_id: str, req: ResetDataRequest) -> dict[str, Any]:
+        if not req.confirm:
+            raise HTTPException(400, "请先确认清除。")
+        try:
+            result = rt.reset_user_data(req.scope, learner_id)
+        except DataResetError as exc:
+            raise HTTPException(500, str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return result
 
     @app.post("/api/sessions/{session_id}/research")
     async def research_session(session_id: str, req: CourseResearchRequest) -> dict[str, Any]:
@@ -999,17 +1118,20 @@ def create_app(
     @app.post("/api/grounding/ingest", dependencies=[Depends(_local_settings_request)])
     async def ingest_grounding(req: GroundingIngestRequest) -> dict[str, Any]:
         try:
-            if req.file_path:
-                doc = rt.grounding.ingest_file(req.file_path, title=req.title)
-            elif req.text:
-                doc = rt.grounding.ingest_text(title=req.title, text=req.text)
-            else:
-                raise HTTPException(status_code=400, detail="Provide either text or file_path.")
+            with rt.local_data_operation():
+                if req.file_path:
+                    doc = await run_in_threadpool(rt.grounding.ingest_file, req.file_path, title=req.title)
+                elif req.text:
+                    doc = await run_in_threadpool(rt.grounding.ingest_text, title=req.title, text=req.text)
+                else:
+                    raise HTTPException(status_code=400, detail="Provide either text or file_path.")
             return {"doc_id": doc.doc_id, "title": doc.title, "chunk_count": len(doc.chunks)}
         except SensitivePathError as exc:
             raise HTTPException(status_code=403, detail=str(exc))
         except FileNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc))
+        except (PyPdfError, ValueError) as exc:
+            raise HTTPException(422, "无法读取资料中的文字，请检查文件。") from exc
 
     @app.post("/api/grounding/upload", openapi_extra=_MULTIPART_UPLOAD_SCHEMA)
     async def upload_grounding(request: Request) -> dict[str, Any]:
@@ -1032,17 +1154,18 @@ def create_app(
                     target_workspace = CourseWorkspace(rt, learner_id=session.learner_id)
 
             uploads_dir = rt.data_dir / "uploads"
-            uploads_dir.mkdir(parents=True, exist_ok=True)
-            path = uploads_dir / f"{uuid4().hex}{suffix}"
-            path.write_bytes(await file.read())
+            payload = await file.read()
         finally:
             await file.close()
+        path = uploads_dir / f"{uuid4().hex}{suffix}"
+        uploads_dir.mkdir(parents=True, exist_ok=True)
         try:
-            if target_id:
-                # attach resolves the target and holds the course edit lock before ingesting.
-                doc = target_workspace.attach(target_id, path, title=title, managed=True)
-            else:
-                doc = rt.grounding.ingest_file(path, title=title, require_text=True, managed=True)
+            with rt.local_data_operation():
+                await run_in_threadpool(path.write_bytes, payload)
+                with target_workspace.material_target(target_id) if target_id else nullcontext() as bind:
+                    doc = await run_in_threadpool(rt.grounding.ingest_file, path, title=title, require_text=True, managed=True)
+                    if bind:
+                        bind(doc)
         except CourseNotFoundError as exc:
             path.unlink(missing_ok=True)
             raise HTTPException(404, str(exc)) from exc

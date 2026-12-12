@@ -103,8 +103,8 @@ async def _run_interactive_chat(
     learner_id: str,
     topic: str,
     scenario: ScenarioType,
-    target_depth: TargetDepth,
-    control_mode: ControlMode,
+    target_depth: TargetDepth | None,
+    control_mode: ControlMode | None,
     file_path: str | None,
     force_fake: bool,
     practice_mode: bool = False,
@@ -242,7 +242,7 @@ async def _run_interactive_chat(
                 dossier = await runtime.research_for_course(current_sid, query, s.topic)
                 console.print("已加入本课的参考资料：")
                 for source in dossier.sources:
-                    kind = "学术或官方来源" if source.tier == "tier2" else "网页参考"
+                    kind = "论文摘要" if source.source_kind in {"arxiv", "openalex"} else "网页参考"
                     console.print(f"· {source.title}（{kind}，{source.published_at or '发布日期未知'}）\n  {source.url}",
                                   markup=False)
             except ResearchUnavailableError as exc:
@@ -350,8 +350,8 @@ def chat(
     learner: str = typer.Option("default_learner", "--learner", help="Learner ID for 4-layer memory"),
     topic: str = typer.Option("Transformer Self-Attention 论文深读", "--topic", help="Lesson topic"),
     scenario: str = typer.Option("paper", "--scenario", help="exam | skill | paper | general"),
-    depth: str = typer.Option("apply", "--depth", help="overview | apply | mastery"),
-    mode: str = typer.Option("guided", "--mode", help="guided | self_directed | hybrid"),
+    depth: Optional[str] = typer.Option(None, "--depth", help="overview | apply | mastery (default: learner profile)"),
+    mode: Optional[str] = typer.Option(None, "--mode", help="guided | self_directed | hybrid (default: learner profile)"),
     file: Optional[str] = typer.Option(None, "--file", help="Optional Tier 1 source file (.pdf/.md/.txt)"),
     fake: bool = typer.Option(False, "--fake", help="Run with offline FakeLLMProvider (no API key required)"),
 ) -> None:

@@ -57,7 +57,7 @@ def lesson(tmp_path, monkeypatch):
 @pytest.fixture
 def research_sources(monkeypatch):
     paper = research.ResearchSource(
-        title="Sliding window cache", url=PAPER_URL, tier="tier2", source_kind="arxiv",
+        title="Sliding window cache", url=PAPER_URL, source_kind="arxiv",
         published_at="2026-06-12", summary=EXCERPT,
     )
     duplicate = paper.model_copy(update={"source_kind": "openalex"})
@@ -95,9 +95,9 @@ async def test_research_deduplicates_and_ingests_ranked_sources(lesson, research
     result = await research.CurriculumResearcher().research_topic(
         "sliding window cache", "explain cache memory", provider, "lesson-test", runtime.grounding,
     )
-    assert [(source.url, source.tier) for source in result.sources] == [(PAPER_URL, "tier2"), (WEB_URL, "tier3")]
+    assert [(source.url, source.tier) for source in result.sources] == [(PAPER_URL, "tier3"), (WEB_URL, "tier3")]
     docs = [runtime.grounding.get_document(doc_id) for doc_id in result.doc_ids]
-    assert [doc.tier for doc in docs] == ["tier2", "tier3"]
+    assert [doc.tier for doc in docs] == ["tier3", "tier3"]
     assert docs[0].source_url == PAPER_URL and docs[0].published_at == "2026-06-12"
     assert EXCERPT in docs[0].chunks[0].text
     assert WEB_EXCERPT in docs[1].chunks[0].text
@@ -125,7 +125,7 @@ async def test_prepare_researches_without_attachments_before_design(lesson, rese
     await desk.prepare(course_id)
     session, blueprint = runtime.get_session(course_id)
     assert session.source_doc_ids and session.source_doc_ids == blueprint.source_doc_ids
-    assert EXCERPT in provider.designer_excerpts and "tier2" in provider.designer_excerpts.lower()
+    assert EXCERPT in provider.designer_excerpts and "tier3" in provider.designer_excerpts.lower()
 
 
 async def test_teacher_research_tool_attaches_sources_and_returns_tiered_excerpt(lesson, research_sources):
@@ -138,6 +138,6 @@ async def test_teacher_research_tool_attaches_sources_and_returns_tiered_excerpt
     assert provider.tool_sources
     assert {source["doc_id"] for source in provider.tool_sources} <= set(updated.source_doc_ids)
     paper = next(source for source in provider.tool_sources if source["source_url"] == PAPER_URL)
-    assert paper["tier"] == "tier2" and EXCERPT in paper["quote"]
+    assert paper["tier"] == "tier3" and EXCERPT in paper["quote"]
     messages = runtime.jsonl_store.read_messages(session.session_id)
     assert any("窗口只保留最近的词元" in message.content for message in messages)

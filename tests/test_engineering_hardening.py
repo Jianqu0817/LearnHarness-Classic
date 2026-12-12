@@ -116,6 +116,10 @@ async def test_provider_registry_reuses_and_closes_clients_by_configuration():
         live, _ = registry.get_provider()
         planner, _ = registry.get_blueprint_provider()
         assert planner is not live and planner.blueprint_effort == "low"
+        assert registry.get_planning_provider(ModelSlot.CHEAP)[1] == "qwen-plus"
+        settings.llm_cheap_model = "glm-5.3-flash"
+        assert registry.get_planning_provider(ModelSlot.CHEAP) == (planner, "glm-5.3-flash")
+        assert registry.get_fast_provider() == (planner, "glm-5.4")
         assert registry.get_blueprint_provider()[0] is planner
         settings.lh_anthropic_max_tokens = 512
         shorter, _ = registry.get_blueprint_provider()
@@ -142,6 +146,48 @@ def test_grounding_ingest_requires_local_host_origin_and_peer(runtime, url, peer
         response = client.post("/api/grounding/ingest", headers=headers, json={"title": "Fixture", "text": "Notes"})
     assert response.status_code == 403
     assert not list(runtime.grounding.grounding_dir.iterdir())
+
+
+def test_limited_planning_returns_actionable_status_without_provider_body(runtime, monkeypatch):
+    async def limited(**kwargs):
+        raise api.AnthropicStatusError(
+            "private-provider-body",
+            response=httpx.Response(429, request=httpx.Request("POST", "https://provider.test")),
+            body=None,
+        )
+
+    monkeypatch.setattr(runtime.designer, "compile_lesson", limited)
+    with TestClient(api.create_app(runtime=runtime)) as client:
+        result = client.post("/api/sessions", json={"topic": "概率论"})
+        assert result.status_code == 429 and "限流" in result.json()["detail"]
+        assert "private-provider-body" not in result.text
+
+
+async def test_slow_pdf_ingest_does_not_block_health_or_allow_reset(runtime, monkeypatch):
+    import threading
+
+    entered, resume = threading.Event(), threading.Event()
+    ingest = runtime.grounding.ingest_file
+
+    def read_file(*args, **kwargs):
+        entered.set()
+        assert resume.wait(5)
+        return ingest(*args, **kwargs)
+
+    monkeypatch.setattr(runtime.grounding, "ingest_file", read_file)
+    paper = runtime.data_dir / "sample.txt"
+    paper.write_text("条件概率", encoding="utf-8")
+    transport = httpx.ASGITransport(app=api.create_app(runtime=runtime))
+    async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
+        pending = asyncio.create_task(client.post("/api/grounding/ingest", json={"file_path": str(paper)}))
+        try:
+            assert await asyncio.to_thread(entered.wait, 3)
+            assert runtime.generation_busy and not pending.done()
+            assert (await client.get("/api/health")).status_code == 200
+        finally:
+            resume.set()
+        assert (await pending).status_code == 200
+        assert not runtime.generation_busy
 
 
 def test_dotenv_read_and_write_use_the_same_file_after_chdir(tmp_path, monkeypatch):

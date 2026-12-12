@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from src.grounding.document_store import GroundingService
+from src.grounding.document_store import GroundingService, source_excerpt
 from src.harness.storage.sqlite_store import SQLiteStore
 
 
@@ -39,7 +39,7 @@ def test_questions_retrieve_the_answer_paragraph_from_course_materials(grounding
         expected = next(chunk for chunk in doc.chunks if answer in chunk.text)
         assert grounding.search_chunks(doc_ids, question, limit=1) == [expected]
         excerpt = grounding.format_excerpts_for_prompt(doc_ids, question, limit=1)
-        assert f"[{expected.anchor_id}] {expected.text[:450]}" in excerpt
+        assert f"[{expected.anchor_id}] {source_excerpt(expected.text)}" in excerpt
         assert answer in excerpt
 
 
@@ -71,7 +71,7 @@ def test_chinese_matches_keep_tier_priority_and_cite_original_source(grounding: 
     payload = json.dumps(legacy, ensure_ascii=False)
     (grounding.grounding_dir / "doc_legacy.json").write_text(payload, encoding="utf-8")
     old_document = grounding.get_document("doc_legacy")
-    assert old_document is not None and old_document.source_kind == "web"
+    assert old_document is not None and old_document.source_kind == "web" and old_document.tier == "tier3"
     grounding.sqlite_store.save_source_document(
         doc_id="doc_legacy", title=legacy["title"], source_path=None, tier="tier2", chunk_count=1, data_json=payload,
     )
@@ -79,15 +79,15 @@ def test_chinese_matches_keep_tier_priority_and_cite_original_source(grounding: 
     web = grounding.ingest_text(title="参考资料", text="高山气温观测记录包括海拔。", tier="tier3")
     ids = [web.doc_id, old_document.doc_id, unrelated.doc_id, primary.doc_id]
     question = "高山气温应该如何观测？"
-    expected = [primary.chunks[1], old_document.chunks[0], web.chunks[0]]
+    expected = [primary.chunks[1], web.chunks[0], old_document.chunks[0]]
     assert grounding.search_chunks(ids, question) == expected
     assert grounding.search_chunks(ids, question, limit=1) == expected[:1]
     assert grounding.search_chunks(ids, "如何？", limit=1) == [unrelated.chunks[0]]
     excerpt = grounding.format_excerpts_for_prompt(ids, question).splitlines()
     assert f"[{expected[0].anchor_id}] ⾼⼭样本共五组。" in excerpt[0]
-    assert excerpt[1] == (
-        f"（tier2 · 网页正文摘录 · 小林 · 发布日期未知 · {legacy_url}） "
-        f"[{expected[1].anchor_id}] {expected[1].text}"
+    assert excerpt[2] == (
+        f"（tier3 · 网页正文摘录 · 小林 · 发布日期未知 · {legacy_url}） "
+        f"[{expected[2].anchor_id}] {expected[2].text}"
     )
 
 
@@ -100,3 +100,39 @@ def test_mixed_identifiers_ties_and_fallback(grounding: GroundingService) -> Non
         assert grounding.search_chunks(ids, question, limit=2) == [first.chunks[2], second.chunks[0]]
     assert grounding.search_chunks(ids, "板块构造学说有什么依据？", limit=2) == first.chunks[:2]
     assert grounding.search_chunks(ids, "", limit=2) == first.chunks[:2]
+
+
+def test_compare_named_papers_without_substituting_another_papers_citation(grounding: GroundingService):
+    related = grounding.ingest_text(title="P110 · Keep the Reasoning, Read the Image",
+                                    text="Read Before You Use uses a visual cache. FlashBack uses a visual cache.")
+    first = grounding.ingest_text(title="P118 · Read Before You Use: Improving visual memory",
+                                  text="We retrieve visual evidence on demand.")
+    second = grounding.ingest_text(title="P159 · FlashBack", text="The router decides whether to access history.")
+    ids = [related.doc_id, first.doc_id, second.doc_id]
+    result = grounding.format_excerpts_for_prompt(
+        ids, "这两篇各用一个什么机制？", reference_query="Read Before You Use 与 FlashBack 对读",
+        include_catalog=True, limit=2,
+    )
+    assert f"P118 · Read Before You Use: Improving visual memory | doc_id={first.doc_id}" in result
+    assert f"[{first.chunks[0].anchor_id}]" in result and f"[{second.chunks[0].anchor_id}]" in result
+    assert f"[{related.chunks[0].anchor_id}]" not in result  # Catalog only, not a substitute excerpt.
+    assert grounding.search_chunks(ids, "P118 visual cache", limit=1) == first.chunks
+
+
+@pytest.mark.parametrize("filename, name", [
+    ("LLaVA-Mini_ICLR2025.pdf", "LLaVA-Mini"),
+    ("FlashBack_arxiv2610.01192.pdf", "FlashBack"),
+    ("InfiniPot-V_NeurIPS2025.pdf", "InfiniPot-V"),
+])
+def test_paper_name_matches_uploaded_filename(grounding, filename, name):
+    related = grounding.ingest_text(title="Related paper", text=f"{name} uses a visual cache.")
+    source = grounding.ingest_text(title=filename, text="The experiments fixed the memory budget.")
+    assert grounding.search_chunks([related.doc_id, source.doc_id], f"请以{name}原文为准", limit=1) == source.chunks
+
+
+def test_excerpt_marks_which_words_follow_the_supplied_phrase(grounding):
+    phrase = "L’objectif de cet article est d’en soutenir les"
+    paper = grounding.ingest_text(title="Lecture", text="x" * (447 - len(phrase)) + " " + phrase + " contours théoriques.")
+    excerpt = grounding.format_excerpts_for_prompt([paper.doc_id], f"请逐字核对 {phrase} 后面两个词")
+    assert "1=contours、2=théoriques" in excerpt
+    assert "les co 〔" not in excerpt

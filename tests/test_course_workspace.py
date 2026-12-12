@@ -2,8 +2,9 @@
 
 import pytest
 
-from src.agents.intake import IntakeDecision
-from src.harness.course_workspace import CourseWorkspace
+from src.agents.intake import IntakeDecision, IntakeDecisionError
+from src.harness.course_workspace import CourseStateError, CourseWorkspace
+from src.harness.models.course_intake import IntakeConfirmation
 from src.harness.providers.registry import HarnessSettings
 from src.harness.runtime import LearningHarnessRuntime
 
@@ -103,3 +104,79 @@ async def test_new_information_invalidates_readiness_even_when_interview_fails(t
     assert restored.view(cid)["messages"][-1]["content"] == "改成考试复习"
     with pytest.raises(ValueError):
         await restored.prepare(cid)
+
+
+@pytest.mark.parametrize("confirmed_goal", ["推导特征值公式", "会用特征值比较两个方向的拉伸"])
+async def test_recovery_requires_an_explicit_goal_and_the_current_draft(tmp_path, monkeypatch, confirmed_goal):
+    desk = workspace(tmp_path)
+    cid = desk.new_course()
+    draft = desk.store.get_intake(cid)
+    draft.decision = {"ready": True, "goal": "推导特征值公式", "topic": "特征值"}
+    desk.store.save_intake(draft)
+    material = tmp_path / "矩阵讲义.md"
+    material.write_text("特征向量在矩阵变换后保持在原来所在的直线上。", encoding="utf-8")
+    doc = desk.attach(cid, material)
+
+    async def incomplete(**kwargs):
+        assert kwargs["previous_brief"]["goal"] == "推导特征值公式"
+        raise IntakeDecisionError("模型输出达到长度上限", reason="length")
+
+    monkeypatch.setattr(desk.runtime, "interview_course", incomplete)
+    with pytest.raises(IntakeDecisionError):
+        await desk.send(cid, "按刚才的目标来")
+    old = desk.view(cid)
+    assert not old["decision"]["ready"]
+    assert old["recovery"]["goal"] == ""
+    assert old["recovery"]["latest_message"] == "按刚才的目标来"
+    assert old["recovery"]["previous_goal"] == "推导特征值公式"
+    assert old["recovery"]["reason"] == "length"
+    with pytest.raises(IntakeDecisionError):
+        await desk.send(cid, "这次只需要会用，不推公式。")
+    restored = workspace(tmp_path)
+    latest = restored.view(cid)
+    assert latest["recovery"]["goal"] == ""
+    assert latest["recovery"]["latest_message"] == "这次只需要会用，不推公式。"
+    with pytest.raises(CourseStateError, match="已更新"):
+        restored.confirm_intake(cid, IntakeConfirmation(
+            updated_at=old["updated_at"], topic="特征值", goal="推导特征值公式",
+            starting_point="apply", scenario="skill", target_depth="apply",
+        ))
+    assert not restored.view(cid)["decision"]["ready"]
+    restored.confirm_intake(cid, IntakeConfirmation(
+        updated_at=latest["updated_at"], topic="特征值", goal=confirmed_goal,
+        starting_point="apply", scenario="skill", target_depth="apply",
+    ))
+    confirmed = restored.view(cid)
+    assert confirmed["decision"]["goal"] == confirmed_goal
+    assert confirmed["source_doc_ids"] == [doc.doc_id]
+    assert await restored.prepare(cid) == cid
+    assert restored.runtime.get_session(cid)[0].source_doc_ids == [doc.doc_id]
+
+
+async def test_unanswered_draft_from_an_old_build_can_be_confirmed_without_resending(tmp_path):
+    desk = workspace(tmp_path)
+    desk.store.update_profile(desk.learner_id, {
+        "target_depth": "overview", "practice_preference": "none", "preferred_control_mode": "hybrid",
+    })
+    cid = desk.new_course()
+    message = "想用附件的方法设计论文实验。"
+    draft = desk.store.get_intake(cid)
+    draft.history.append({"role": "user", "content": message})
+    desk.store.save_intake(draft)
+
+    restored = workspace(tmp_path)
+    pending = restored.view(cid)
+    assert pending["recovery"]["reason"] == "unanswered"
+    assert pending["recovery"]["goal"] == message
+    assert pending["recovery"]["target_depth"] == "overview"
+    restored.confirm_intake(cid, IntakeConfirmation(
+        updated_at=pending["updated_at"], topic="论文方法", goal=message,
+        starting_point="background", scenario="paper", target_depth="apply",
+    ))
+    assert restored.view(cid)["phase"] == "ready"
+    assert [m["content"] for m in restored.view(cid)["messages"]].count(message) == 1
+    prepared = await restored.prepare(cid)
+    session, blueprint = restored.runtime.get_session(prepared)
+    assert session.control_mode == "hybrid"
+    assert blueprint.contract.target_depth == "apply"
+    assert blueprint.contract.practice_preference == "dual_track"

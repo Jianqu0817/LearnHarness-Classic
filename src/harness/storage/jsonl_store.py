@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import tempfile
+from datetime import datetime
 from pathlib import Path
 from typing import TypeVar
 
@@ -94,7 +95,11 @@ class JsonlSessionStore:
         self._append_model(self.session_dir(message.session_id) / "messages.jsonl", message)
 
     def read_messages(self, session_id: str) -> list[CanonicalMessage]:
-        return self._read_models(self.session_dir(session_id) / "messages.jsonl", CanonicalMessage)
+        return self._read_models(self.sessions_root / session_id / "messages.jsonl", CanonicalMessage)
+
+    def read_visible_messages(self, session_id: str, *, after: datetime | None) -> list[CanonicalMessage]:
+        return [message for message in self.read_messages(session_id)
+                if message.visibility == "user" and (after is None or message.created_at > after)]
 
     def next_event_seq(self, session_id: str) -> int:
         path = self.session_dir(session_id) / "events.jsonl"
@@ -148,7 +153,7 @@ class JsonlSessionStore:
         self._append_model(self.session_dir(exchange.session_id) / "side_chats.jsonl", exchange)
 
     def read_side_chats(self, session_id: str, *, undelivered_only: bool = False) -> list[SideChatExchange]:
-        items = self._read_models(self.session_dir(session_id) / "side_chats.jsonl", SideChatExchange)
+        items = self._read_models(self.sessions_root / session_id / "side_chats.jsonl", SideChatExchange)
         if undelivered_only:
             return [ex for ex in items if not ex.delivered_to_main]
         return items

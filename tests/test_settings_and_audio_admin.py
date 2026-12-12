@@ -112,11 +112,12 @@ def test_clear_api_keys_and_save_presentation_preferences(tmp_path, monkeypatch)
         lh_data_dir=str(tmp_path / "data"), llm_base_url="", **{key: "previous-secret" for key in keys},
         minimax_base_url="https://api.minimax.io?key=previous-secret",
     )
-    prefs = {"default_view_mode": "studio", "typewriter_speed": "off", "auto_advance_speed": "slow"}
+    prefs = {"default_view_mode": "studio", "typewriter_speed": "off", "auto_advance_speed": "slow", "stage_palette": "jade"}
     app = api.create_app(settings=settings, force_fake=True)
     with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000)) as client:
         initial = client.get("/api/settings").json()
-        assert [initial[field] for field in prefs] == ["stage", "normal", "normal"]
+        assert [initial[field] for field in prefs] == ["stage", "normal", "normal", "classic"]
+        assert client.patch("/api/settings", json={"stage_palette": "unknown"}).status_code == 422
         assert initial["minimax_base_url"] == ""
         assert all(initial[f"has_{key}"] for key in keys)
         invalid = client.patch("/api/settings", json={"minimax_tts_model": "   "})

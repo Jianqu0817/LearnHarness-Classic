@@ -33,7 +33,12 @@ def _local_workshop(request: Request) -> None:
         raise HTTPException(403, "请从本机工作台管理角色。")
 
 
-async def _read_import(request: Request) -> tuple[PersonaDraft, bytes | None, dict[str, tuple[str, bytes]]]:
+_Upload = tuple[str, bytes]
+
+
+async def _read_import(request: Request) -> tuple[
+    PersonaDraft, bytes | None, dict[str, _Upload], _Upload | None, _Upload | None,
+]:
     content_type = request.headers.get("content-type", "")
     if content_type.split(";", 1)[0].strip().lower() != "multipart/form-data":
         raise HTTPException(415, "角色导入需要 multipart/form-data。")
@@ -50,6 +55,8 @@ async def _read_import(request: Request) -> tuple[PersonaDraft, bytes | None, di
     draft = PersonaDraft()
     zip_data = None
     images = {}
+    model = None
+    portrait = None
     seen = set()
     for part in multipart.iter_parts():
         field = part.get_param("name", header="content-disposition")
@@ -72,11 +79,15 @@ async def _read_import(request: Request) -> tuple[PersonaDraft, bytes | None, di
                 raise HTTPException(422, f"请检查「{field_label}」的长度或格式。") from error
         elif field == "archive" and filename and filename.lower().endswith(".zip"):
             zip_data = payload
+        elif field == "model" and filename and filename.lower().endswith(".inp"):
+            model = (filename, payload)
+        elif field == "portrait" and filename:
+            portrait = (filename, payload)
         elif field in EXPRESSION_LABELS and filename:
             images[field] = (filename, payload)
         else:
             raise HTTPException(400, "角色上传包含无法识别的文件或字段。")
-    return draft, zip_data, images
+    return draft, zip_data, images, model, portrait
 
 
 def create_personas_router(
@@ -92,20 +103,22 @@ def create_personas_router(
                 "prompt_template": ManualPromptOnlyProvider().generate_sprites("{{name}}", "{{appearance}}")}
 
     @workshop.post("/preview")
-    async def preview_archive(request: Request) -> dict:
-        draft, zip_data, images = await _read_import(request)
-        if zip_data is None or images:
-            raise HTTPException(422, "只需上传一份 Live2D ZIP。")
+    async def preview_package(request: Request) -> dict:
+        draft, zip_data, images, model, portrait = await _read_import(request)
+        if images:
+            raise HTTPException(422, "请上传一份 .inp 模型或角色 ZIP 以预览。")
         try:
-            return await run_in_threadpool(registry.preview_archive, draft, zip_data)
+            return await run_in_threadpool(registry.preview_package, draft, zip_data=zip_data, model=model, portrait=portrait)
         except PersonaError as error:
             raise HTTPException(422, str(error)) from error
 
     @workshop.post("/import", status_code=201)
     async def import_persona(request: Request) -> dict:
-        draft, zip_data, images = await _read_import(request)
+        draft, zip_data, images, model, portrait = await _read_import(request)
         try:
-            record = await run_in_threadpool(registry.import_package, draft, zip_data=zip_data, images=images or None)
+            record = await run_in_threadpool(
+                registry.import_package, draft, zip_data=zip_data, images=images or None, model=model, portrait=portrait,
+            )
         except PersonaConflict as error:
             raise HTTPException(409, str(error)) from error
         except PersonaError as error:
