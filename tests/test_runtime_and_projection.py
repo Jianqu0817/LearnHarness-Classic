@@ -165,7 +165,7 @@ async def test_mode_change_waits_for_all_generation_operations(tmp_path, monkeyp
     monkeypatch.chdir(tmp_path)
     settings = HarnessSettings(
         lh_data_dir=str(tmp_path / "data"), fake_provider=True, llm_api_key="offline-fixture",
-        llm_base_url="https://provider.test/v1", _env_file=None,
+        llm_base_url="https://provider.test/v1", _env_file=tmp_path / ".env",
     )
     runtime = LearningHarnessRuntime(settings=settings, force_fake=True)
     session, _ = await runtime.create_session(topic="Concurrent generation")

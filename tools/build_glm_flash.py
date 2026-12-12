@@ -1,11 +1,12 @@
 r"""Build a staged one-file Windows release from the current project .venv.
 
-Run from the repository: python tools\build_glm_flash.py
+Run from the repository: python tools\build_glm_flash.py [--windowed]
 The staging directory and EXE path are printed; the existing release is untouched.
 """
 
 from __future__ import annotations
 
+import argparse
 import os
 import subprocess
 import sys
@@ -14,6 +15,11 @@ from tempfile import mkdtemp
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--windowed", action="store_true", help="Build the desktop-only EXE without a console.")
+    windowed = parser.parse_args().windowed
+    name = "LearnHarness-Classic-Desktop" if windowed else "LearnHarness-Classic"
+    console_options = ["--windowed"] if windowed else ["--hide-console", "hide-early"]
     repo = Path(__file__).resolve().parents[1]
     web_dist = repo / "web" / "dist"
     web_assets = repo / "web" / "public" / "assets"
@@ -57,10 +63,9 @@ def main() -> None:
             "-m", "PyInstaller",
             "--noconfirm",
             "--onefile",
-            "--name", "LearnHarness-Classic",
+            "--name", name,
             "--icon", str(icon_path),
-            # Keep stdin/stdout for CLI commands without showing a private GUI console.
-            "--hide-console", "hide-early",
+            *console_options,
             "--paths", str(repo),
             "--copy-metadata", "openai",
             "--copy-metadata", "anthropic",
@@ -83,7 +88,7 @@ def main() -> None:
         env=env,
         check=True,
     )
-    print(stage / "dist" / "LearnHarness-Classic.exe")
+    print(stage / "dist" / f"{name}.exe")
 
 
 if __name__ == "__main__":

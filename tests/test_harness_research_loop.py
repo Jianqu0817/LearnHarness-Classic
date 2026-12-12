@@ -9,7 +9,7 @@ import httpx
 import jsonschema
 import pytest
 from fastapi.testclient import TestClient
-from pypdf import PdfWriter
+from pypdf import PageObject, PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 from src.api.app import create_app
@@ -19,7 +19,9 @@ from src.harness.models.ui_events import UIEvent
 from src.harness.providers.base import LLMProvider, StreamDelta
 from src.harness.providers.registry import HarnessSettings
 from src.harness.runtime import LearningHarnessRuntime
-from src.harness.tools_research import CourseDocumentArgs, ingest_paper_pdf, read_course_document
+from src.harness.tools_research import (
+    CourseDocumentArgs, ingest_paper_pdf, read_course_document, resolve_source_highlight,
+)
 
 PUBLIC = "https://93.184.216.34"
 
@@ -147,7 +149,40 @@ def test_course_document_cannot_read_unbound_sources_or_return_full_text(runtime
     result = read_course_document(runtime.grounding, [doc.doc_id], args)
     assert result["returned_pages"] == [1]
     assert result["chunks"][0]["anchor_id"] == doc.chunks[0].anchor_id
-    assert sum(len(chunk["text"]) for chunk in result["chunks"]) == 3000
+    excerpt = result["chunks"][0]
+    assert len(excerpt["text"]) <= 3000 and excerpt["text"].endswith("anchor")
+    assert excerpt["truncated"] and result["continuation"]["offset"] == len(excerpt["text"])
+    more = read_course_document(
+        runtime.grounding, [doc.doc_id], CourseDocumentArgs(doc_id=doc.doc_id, **result["continuation"]),
+    )
+    combined = excerpt["text"] + more["chunks"][0]["text"]
+    assert doc.chunks[0].text.startswith(combined)
+
+
+def test_highlight_rejects_guessed_or_clipped_quote_in_named_source(runtime):
+    grounding = runtime.grounding
+    original = "L’objectif est d’en soutenir les contours théoriques."
+    source = grounding.ingest_text(title="P213 · Cliniques de la transmission", text=original)
+    other = grounding.ingest_text(title="Related work", text="L’objectif est d’en soutenir les conséquences.")
+    ids = [other.doc_id, source.doc_id]
+    anchor = source.chunks[0].anchor_id
+    for invalid in ("les conséquences", "les co"):
+        with pytest.raises(ValueError, match="核实"):
+            resolve_source_highlight(grounding, ids, {"doc_id": source.doc_id, "anchor_id": anchor, "quote": invalid})
+    doc, chunk, quote = resolve_source_highlight(grounding, ids, {"anchor_id": anchor, "quote": "les contours théoriques"})
+    assert (doc, chunk, quote) == (source, source.chunks[0], "les contours théoriques")
+
+
+def test_pdf_ingest_recovers_a_lone_surrogate_without_losing_pdf_pages(runtime, tmp_path, monkeypatch):
+    paper = tmp_path / "broken-font.pdf"
+    paper.write_bytes(paper_bytes())
+    monkeypatch.setattr(PageObject, "extract_text", lambda self: "\udce0")
+    doc = runtime.grounding.ingest_file(paper, require_text=True)
+    assert doc.source_path and Path(doc.source_path).suffix == ".pdf"
+    result = read_course_document(
+        runtime.grounding, [doc.doc_id], CourseDocumentArgs(doc_id=doc.doc_id, page_start=1, max_pages=1),
+    )
+    assert result["total_pages"] == 2 and result["chunks"][0]["text"] == "Source paragraph"
 
 
 def test_workspace_approval_limits_find_and_reads_only_allowed_file(runtime, tmp_path):

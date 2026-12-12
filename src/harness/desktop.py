@@ -1,4 +1,7 @@
-"""Native desktop workspace for course intake, preparation, and tutoring."""
+"""Deprecated Tk workspace, retained for the packaged launcher's --legacy-tk option.
+
+The supported desktop entry point uses webview_desktop.py.
+"""
 
 from __future__ import annotations
 

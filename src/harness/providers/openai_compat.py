@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import logging
+from contextlib import suppress
 from typing import Any, AsyncIterator
 
-from openai import AsyncOpenAI
+from openai import APIStatusError, AsyncOpenAI
 
 from .base import LLMProvider, ModelSlot, ProviderMessage, StreamDelta, ToolDefinition
+
+logger = logging.getLogger(__name__)
 
 
 class OpenAICompatProvider(LLMProvider):
@@ -19,6 +23,10 @@ class OpenAICompatProvider(LLMProvider):
         if base_url:
             kwargs["base_url"] = base_url
         self._client = AsyncOpenAI(**kwargs)
+
+    async def aclose(self) -> None:
+        with suppress(AttributeError, RuntimeError, TypeError):
+            await self._client.close()
 
     @staticmethod
     def _to_openai_messages(messages: list[ProviderMessage]) -> list[dict[str, Any]]:
@@ -63,7 +71,14 @@ class OpenAICompatProvider(LLMProvider):
                 for t in tools
             ]
 
-        response = await self._client.chat.completions.create(**kwargs)
+        try:
+            response = await self._client.chat.completions.create(**kwargs)
+        except APIStatusError as exc:
+            if exc.status_code != 400:
+                raise
+            logger.warning("Model endpoint returned HTTP 400 before streaming; retrying without stream_options.")
+            del kwargs["stream_options"]
+            response = await self._client.chat.completions.create(**kwargs)
         async for chunk in response:
             usage = getattr(chunk, "usage", None)
             if usage is not None:

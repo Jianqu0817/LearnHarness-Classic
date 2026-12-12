@@ -1,13 +1,16 @@
 """Validate new FS cards: frontmatter 10 fields, enums, index_summary<=40, body length, banned words."""
 import re, sys, pathlib
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-KB = pathlib.Path("D:/Hackson/knowledge-base/05_fewshot_dialogues")
+REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
+KB = REPO_ROOT / "knowledge-base" / "05_fewshot_dialogues"
 BANNED = ["全班", "举手", "这学期", "同学", "班级", "课堂纪律", "同桌", "小学生", "初中生", "高中生"]
 REQ = ["card_id","title","target_role","category","scenarios","mastery_level","source","source_type","tags","index_summary"]
 SC_OK = {"exam","skill","paper","general"}
 ML_OK = {"interest","apply","mastery"}
 ok = True
 files = sorted(KB.glob("FS_0*.md"))
+if not files:
+    sys.exit("校验失败：没有找到 few-shot 卡片。")
 for f in files:
     txt = f.read_text(encoding="utf-8")
     m = re.match(r"^---\n(.*?)\n---\n(.*)$", txt, re.S)
@@ -61,3 +64,4 @@ for f in files:
         print(f"[FAIL] {f.name}: no decision chain"); ok = False
     print(f"[OK] {f.name}: id={cid} sc={sc} ml={ml} st={st} idx={len(idx)}ch tags={len(tg)} body={body_nc}ch")
 print("ALL OK" if ok else "HAS FAILURES")
+sys.exit(0 if ok else 1)

@@ -141,13 +141,16 @@ function usePointerMotion(cue: PointerTarget | null | undefined, onStage: boolea
           if (board) resized.observe(board);
           if (found) {
             resized.observe(found);
+            const surface = found.closest("[data-board-viewport]");
+            if (surface) resized.observe(surface);
             const block = found.closest("[data-board-block]");
             if (block && block !== found) resized.observe(block);
             revealBlock(found, cue, issuedPage, motion.matches);
           }
         }
       }
-      const viewport = visibleViewport();
+      const surface = onStage && target?.closest("[data-board-viewport]");
+      const viewport = surface ? innerBounds(surface) : visibleViewport();
       const bounds = target ? visibleBounds(target, viewport) : null;
       if (bounds) {
         const destination = pointerRestPose(bounds, viewport);
@@ -210,19 +213,25 @@ export function PointerOverlay({ pointer, personaId, onStage, spriteVisible = on
   paper?: boolean;
 }) {
   const frame = usePointerMotion(pointer, onStage);
-  const theme = useCharacter(personaId)?.character.pointer_theme;
+  const character = useCharacter(personaId)?.character;
+  const theme = character?.pointer_theme;
   if (!pointer) return null;
-  const showStick = !spriteVisible || !theme?.sprite_holds_stick || pointer.style === "pointer_stick";
+  const showStick = character?.rig_type === "inochi2d" || !spriteVisible
+    || !theme?.sprite_holds_stick || pointer.style === "pointer_stick";
   const pose = frame?.pose;
-  const style = theme ? {
-    "--pointer-shaft": theme.color,
-    "--pointer-tip": theme.color,
-    "--pointer-tip-glow": theme.tip_glow,
-  } as CSSProperties : undefined;
+  const clip = onStage && frame ? frame.viewport : null;
+  const style = {
+    clipPath: clip ? `inset(${clip.top}px calc(100% - ${clip.right}px) calc(100% - ${clip.bottom}px) ${clip.left}px)` : undefined,
+    ...(theme && {
+      "--pointer-shaft": theme.color,
+      "--pointer-tip": theme.color,
+      "--pointer-tip-glow": theme.tip_glow,
+    }),
+  } as CSSProperties;
   return createPortal(<div className="teacher-pointer" data-ink={paper && !frame?.chalk ? "paper" : "chalk"} data-target={pointer.target_id} aria-hidden="true" hidden={!frame} style={style}>
     <svg className="teacher-pointer__stick" width="100%" height="100%">
       <g transform={pose ? `translate(${pose.x} ${pose.y}) rotate(${pose.angle})` : undefined}>
-        {showStick && <>
+        {!onStage && showStick && <>
           <line x1="108" x2="0" className="teacher-pointer__shaft-shadow" />
           <line x1="108" x2="0" className="teacher-pointer__shaft" />
           <line x1="107" x2="85" className="teacher-pointer__handle" />
@@ -230,11 +239,11 @@ export function PointerOverlay({ pointer, personaId, onStage, spriteVisible = on
         <circle r="3.1" className="teacher-pointer__tip" />
       </g>
     </svg>
-    {frame?.settled && <PointerMark key={`${pointer.target_id}:${pointer.style}`} pointer={pointer} frame={frame} />}
+    {frame?.settled && <PointerMark key={`${pointer.target_id}:${pointer.style}`} pointer={pointer} frame={frame} showLabel={!onStage} />}
   </div>, document.body);
 }
 
-function PointerMark({ pointer, frame }: { pointer: PointerTarget; frame: PointerFrame }) {
+function PointerMark({ pointer, frame, showLabel }: { pointer: PointerTarget; frame: PointerFrame; showLabel: boolean }) {
   const { bounds, viewport } = frame;
   const { left, right, top, bottom } = bounds;
   const width = right - left;
@@ -257,6 +266,6 @@ function PointerMark({ pointer, frame }: { pointer: PointerTarget; frame: Pointe
       <path className="teacher-pointer__trace" d="M3 8 Q29 5 43 6 T94 6" vectorEffect="non-scaling-stroke" />
     </svg>}
     {pointer.style === "pulse_focus" && <div className="teacher-pointer__pulse" style={marker} />}
-    {pointer.label && <span className="teacher-pointer__label" style={labelPosition}>{pointer.label}</span>}
+    {showLabel && pointer.label && <span className="teacher-pointer__label" style={labelPosition}>{pointer.label}</span>}
   </div>;
 }

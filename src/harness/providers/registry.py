@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
+import asyncio
+import os
+import sys
+from collections.abc import Sequence
+from hashlib import sha256
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
-from pydantic import Field, SecretStr
+from pydantic import Field, PrivateAttr, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings.sources import ENV_FILE_SENTINEL
 
 from .anthropic_provider import AnthropicProvider
 from .base import LLMProvider, ModelSlot, ProviderConfigError
@@ -14,7 +21,8 @@ from .fake_provider import FakeLLMProvider
 from .openai_compat import OpenAICompatProvider
 
 
-# Standard, uncached text rates: (input, output) USD per million tokens.
+# Reference uncached text rates (input, output) in USD/MTok. Provider, region and
+# context tiers can differ; a configured model price always overrides these.
 _MODEL_PRICES_USD_PER_MTOK = {
     "gpt-4o-mini": (0.15, 0.60),
     "gpt-4o-mini-2024-07-18": (0.15, 0.60),
@@ -24,13 +32,43 @@ _MODEL_PRICES_USD_PER_MTOK = {
     "claude-sonnet-4-6": (3.00, 15.00),
     "claude-haiku-4-5": (1.00, 5.00),
     "claude-haiku-4-5-20251001": (1.00, 5.00),
+    # https://api-docs.deepseek.com/quick_start/pricing/ (peak, cache miss)
+    "deepseek-flash": (0.30, 1.20),
+    "deepseek-v4-flash": (0.30, 1.20),
+    "deepseek-v4-pro": (1.32, 3.96),
+    # Retired aliases use their historical V4-Flash rate.
+    "deepseek-chat": (0.14, 0.28),
+    "deepseek-reasoner": (0.14, 0.28),
+    # https://docs.z.ai/guides/overview/pricing
+    "glm-5.4": (1.40, 4.40),
+    "glm-5.3": (1.40, 4.40),
+    "glm-5.3-flash": (0.15, 0.50),
+    # BigModel reference: CNY 5/MTok for input and output, roughly 7 CNY/USD.
+    "glm-4-plus": (0.71, 0.71),
+    # https://www.alibabacloud.com/help/en/model-studio/model-pricing (Singapore, non-thinking)
+    "qwen-max": (1.60, 6.40),
+    "qwen-plus": (0.40, 1.20),
+    # Gemini 2.5 legacy text rates (Pro up to 200K input tokens).
+    "gemini-2.5-flash": (0.30, 2.50),
+    "gemini-2.5-pro": (1.25, 10.00),
 }
+
+
+def default_dotenv_path(data_dir: Path) -> Path:
+    if getattr(sys, "frozen", False):
+        data_env = data_dir / ".env"
+        # Preserve the shipped desktop launcher's existing workbench configuration.
+        legacy_env = data_dir.parent / ".env"
+        return legacy_env if not data_env.is_file() and legacy_env.is_file() else data_env
+    cwd_env = Path.cwd() / ".env"
+    return cwd_env if cwd_env.is_file() else Path(__file__).resolve().parents[3] / ".env"
 
 
 class HarnessSettings(BaseSettings):
     """Loads configuration from environment / .env without leaking secrets."""
 
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(env_file_encoding="utf-8", extra="ignore")
+    _dotenv_path: Path = PrivateAttr()
 
     llm_base_url: str = ""
     llm_api_key: SecretStr = Field(default=SecretStr(""), repr=False, exclude=True)
@@ -53,6 +91,25 @@ class HarnessSettings(BaseSettings):
     fake_provider: bool = False
     mock_mode: bool = True
 
+    def __init__(
+        self, _env_file: str | Path | Sequence[str | Path] | None = ENV_FILE_SENTINEL, **values: Any,
+    ) -> None:
+        data_dir = Path(values.get("lh_data_dir", os.getenv("LH_DATA_DIR", ".learnharness_data"))).resolve()
+        default_path = default_dotenv_path(data_dir)
+        if _env_file is ENV_FILE_SENTINEL:
+            paths = (default_path,)
+        elif isinstance(_env_file, (str, os.PathLike)):
+            paths = (Path(_env_file).resolve(),)
+        else:
+            paths = tuple(Path(path).resolve() for path in (_env_file or ()))
+        super().__init__(_env_file=paths or None, **values)
+        self._dotenv_path = paths[-1] if paths else default_path
+
+    @property
+    def dotenv_path(self) -> Path:
+        """Write settings back to the resolved startup file (the last configured overlay)."""
+        return self._dotenv_path
+
     @property
     def data_dir(self) -> Path:
         return Path(self.lh_data_dir)
@@ -65,6 +122,30 @@ class ProviderRegistry:
         self.settings = settings or HarnessSettings()
         self.force_fake = force_fake or self.settings.fake_provider
         self._fake = FakeLLMProvider()
+        self._clients: dict[
+            tuple[type, str | None, str, int | None, str | None],
+            AnthropicProvider | OpenAICompatProvider,
+        ] = {}
+
+    async def aclose(self) -> None:
+        clients = tuple(self._clients.values())
+        self._clients.clear()
+        await asyncio.gather(*(provider.aclose() for provider in clients))
+
+    def _cached_provider(
+        self, provider_class: type[AnthropicProvider] | type[OpenAICompatProvider],
+        *, key: str, endpoint: str | None, max_tokens: int | None = None,
+        blueprint_effort: str | None = None,
+    ) -> LLMProvider:
+        cache_key = (provider_class, endpoint, sha256(key.encode()).hexdigest(), max_tokens, blueprint_effort)
+        if cache_key not in self._clients:
+            if provider_class is AnthropicProvider:
+                self._clients[cache_key] = provider_class(
+                    api_key=key, base_url=endpoint, max_tokens=max_tokens, blueprint_effort=blueprint_effort,
+                )
+            else:
+                self._clients[cache_key] = provider_class(api_key=key, base_url=endpoint)
+        return self._clients[cache_key]
 
     def estimate_cost_usd(self, model_name: str, prompt_tokens: int, completion_tokens: int) -> float:
         """Estimate uncached text usage at the configured input and output rates."""
@@ -95,20 +176,28 @@ class ProviderRegistry:
 
         return self._provider_for(self.resolve_model_name(slot))
 
-    def get_blueprint_provider(self) -> tuple[LLMProvider, str]:
-        """Compile a confirmed brief without spending the reply on GLM's default maximum reasoning."""
-        model = self.resolve_model_name(ModelSlot.STRONG)
-        endpoint = urlsplit(self.settings.llm_base_url.rstrip("/"))
-        if (endpoint.hostname == "api.z.ai" and endpoint.path.endswith("/anthropic")
-                and model.lower() in {"glm-5.4", "glm-5.3", "glm-5.3-flash"}):
+    def get_planning_provider(self, slot: ModelSlot = ModelSlot.STRONG) -> tuple[LLMProvider, str]:
+        """Reserve the configured output budget for structured content on supported GLM endpoints."""
+        model = self.resolve_model_name(slot)
+        if self._supports_glm_effort(model):
             return self._provider_for(model, blueprint_effort="low")
-        return self.get_provider(ModelSlot.STRONG)
+        return self.get_provider(slot)
+
+    def _supports_glm_effort(self, model: str) -> bool:
+        endpoint = urlsplit(self.settings.llm_base_url.rstrip("/"))
+        return (endpoint.hostname in {"api.z.ai", "open.bigmodel.cn"} and endpoint.path.endswith("/anthropic")
+                and model.lower() in {"glm-5.4", "glm-5.3", "glm-5.3-flash"})
+
+    get_blueprint_provider = get_planning_provider
 
     def get_fast_provider(self) -> tuple[LLMProvider, str]:
         """Use the default model for live teaching, even when planning uses a strong override."""
         if self.force_fake:
             return self.get_provider(ModelSlot.STRONG)
-        return self._provider_for(self.resolve_model_name(fast=True))
+        model = self.resolve_model_name(fast=True)
+        # Live GLM teaching shares its output budget between reasoning and the answer.
+        effort = "low" if self._supports_glm_effort(model) else None
+        return self._provider_for(model, blueprint_effort=effort)
 
     def _provider_for(self, model_name: str, *, blueprint_effort: str | None = None) -> tuple[LLMProvider, str]:
         endpoint = self.settings.llm_base_url.rstrip("/")
@@ -116,8 +205,8 @@ class ProviderRegistry:
             # Only send the explicitly configured endpoint key to a third-party host.
             if not self.settings.llm_api_key:
                 raise ProviderConfigError("Set LLM_API_KEY for this Anthropic-compatible endpoint.")
-            return AnthropicProvider(
-                api_key=self.settings.llm_api_key.get_secret_value(), base_url=endpoint,
+            return self._cached_provider(
+                AnthropicProvider, key=self.settings.llm_api_key.get_secret_value(), endpoint=endpoint,
                 max_tokens=self.settings.lh_anthropic_max_tokens, blueprint_effort=blueprint_effort,
             ), model_name
 
@@ -126,29 +215,21 @@ class ProviderRegistry:
         ):
             if not self.settings.anthropic_api_key:
                 raise ProviderConfigError("请填写 Anthropic 官方 API Key。")
-            return (
-                AnthropicProvider(
-                    api_key=self.settings.anthropic_api_key.get_secret_value(), base_url="https://api.anthropic.com", max_tokens=self.settings.lh_anthropic_max_tokens
-                ),
-                model_name,
-            )
+            return self._cached_provider(
+                AnthropicProvider, key=self.settings.anthropic_api_key.get_secret_value(),
+                endpoint="https://api.anthropic.com", max_tokens=self.settings.lh_anthropic_max_tokens,
+            ), model_name
 
         if self.settings.llm_api_key:
-            return (
-                OpenAICompatProvider(
-                    api_key=self.settings.llm_api_key.get_secret_value(),
-                    base_url=self.settings.llm_base_url or None,
-                ),
-                model_name,
-            )
+            return self._cached_provider(
+                OpenAICompatProvider, key=self.settings.llm_api_key.get_secret_value(), endpoint=endpoint or None,
+            ), model_name
 
         if not endpoint and self.settings.anthropic_api_key:
-            return (
-                AnthropicProvider(
-                    api_key=self.settings.anthropic_api_key.get_secret_value(), base_url="https://api.anthropic.com", max_tokens=self.settings.lh_anthropic_max_tokens
-                ),
-                model_name,
-            )
+            return self._cached_provider(
+                AnthropicProvider, key=self.settings.anthropic_api_key.get_secret_value(),
+                endpoint="https://api.anthropic.com", max_tokens=self.settings.lh_anthropic_max_tokens,
+            ), model_name
 
         raise ProviderConfigError(
             "Missing LLM credentials. Configure LLM_API_KEY (or ANTHROPIC_API_KEY) in .env, or pass --fake / FAKE_PROVIDER=true."

@@ -1,35 +1,37 @@
 {
   "id": "zhipu_xiaoz",
   "name": "小Z",
-  "aliases": ["智谱娘", "困困", "Z狐", "狐狐", "GLM酱"],
+  "aliases": [
+    "智谱娘",
+    "困困",
+    "Z狐",
+    "狐狐",
+    "GLM酱"
+  ],
   "tagline": "平时慢半拍，验收判据时判若两狐的清华技术宅私教",
   "theme_accent": "#4F7CAC",
-  "rig_type": "sprite",
+  "rig_type": "langcore",
   "anchor": {
     "x": 0.5,
     "y": 1.0,
-    "shoulder_px": [340, 420]
+    "shoulder_px": [
+      340,
+      420
+    ]
   },
   "sprites": {
-    "neutral": "sprites/neutral.webp",
-    "explaining": "sprites/explaining.webp",
-    "point_board": "sprites/point_board.webp",
-    "curious": "sprites/curious.webp",
-    "encouraging": "sprites/encouraging.webp",
-    "empathetic": "sprites/empathetic.webp"
+    "neutral": "langcore/neutral.png"
   },
-  "poses": {
-    "explain": "sprites/explaining.webp",
-    "point": "sprites/point_board.webp",
-    "point_board": "sprites/point_board.webp",
-    "think": "sprites/curious.webp"
-  },
-  "portrait": "portrait.webp",
+  "portrait": "langcore/characters/nemuri/avatar.png",
   "pointer_style_default": "pointer_stick",
   "pointer_theme": {
-    "sprite_holds_stick": true,
+    "sprite_holds_stick": false,
     "color": "#C9D6EA",
     "tip_glow": "#7FA8D6"
   },
-  "voice_profile": null
+  "voice_profile": null,
+  "langcore": {
+    "rig": "langcore/rig.json",
+    "pack": "langcore/pack.json"
+  }
 }

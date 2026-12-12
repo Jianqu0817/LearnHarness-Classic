@@ -11,7 +11,8 @@
   border-radius: var(--radius-md);
   background: var(--dock-glass);
   color: var(--dock-ink);
-  backdrop-filter: blur(var(--stage-glass-blur));
+  backdrop-filter: blur(18px) saturate(140%);
+  box-shadow: inset 0 1px 0 var(--dock-glint), var(--shadow-md);
 }
 
 .galgame-dialog:not(:has(.galgame-dialog__transcript)) {
@@ -31,15 +32,17 @@
 
 .galgame-dialog__resize-handle::before {
   content: "";
-  width: 36px;
+  width: 32px;
   height: 3px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--dock-muted) 55%, transparent);
+  transition: transform var(--dur-base) var(--ease-spring), background-color var(--dur-fast) var(--ease-standard);
 }
 
 .galgame-dialog__resize-handle:is(:hover, :focus-visible)::before,
 .galgame-dialog[data-resizing="true"] .galgame-dialog__resize-handle::before {
-  background: var(--dock-ink);
+  background: var(--dock-action);
+  transform: scaleX(1.625);
 }
 
 .galgame-dialog[data-resizing="true"] { user-select: none; }
@@ -63,7 +66,7 @@
   white-space: nowrap;
   max-inline-size: 15ch;
   font-size: calc(var(--text-ui-sm) * var(--dialog-meta-scale, 1));
-  font-weight: 740;
+  font-weight: 700;
 }
 
 .galgame-dialog__emotion,
@@ -73,8 +76,8 @@
   font-size: calc(var(--text-ui-xs) * var(--dialog-meta-scale, 1));
 }
 .galgame-dialog__emotion {
-  padding-inline: var(--space-1);
-  border-radius: var(--radius-sm);
+  padding: 1px var(--space-2);
+  border-radius: var(--radius-pill);
   background: var(--dock-highlight);
 }
 .galgame-dialog__position { font-family: var(--font-mono); white-space: nowrap; }
@@ -187,7 +190,10 @@
   border-radius: var(--radius-sm);
   color: var(--dock-muted);
   font-size: var(--text-ui-sm);
+  transition: background-color var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard),
+    transform var(--dur-fast) var(--ease-spring);
 }
+.galgame-dialog__controls button:active:not(:disabled) { transform: scale(.975); }
 
 .galgame-dialog__controls button svg {
   height: var(--icon-sm);
@@ -195,12 +201,36 @@
 }
 
 .galgame-dialog__controls button:not(:disabled):hover,
-.galgame-dialog__controls button[aria-pressed="true"],
-.galgame-dialog__controls .galgame-dialog__next {
+.galgame-dialog__controls button[aria-pressed="true"] {
   background: var(--dock-highlight);
   color: var(--dock-ink);
 }
+.galgame-dialog__controls .galgame-dialog__next:not(:disabled) {
+  background: var(--dock-action-bg);
+  color: var(--dock-action);
+  font-weight: 600;
+}
+.galgame-dialog__controls .galgame-dialog__next:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--dock-action) 10%, var(--dock-action-bg));
+}
 
+.galgame-dialog__progress {
+  position: absolute;
+  inset: auto var(--radius-md) 0;
+  height: 2px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--dock-line);
+  pointer-events: none;
+}
+.galgame-dialog__progress span {
+  display: block;
+  height: 100%;
+  background: var(--dock-action);
+  opacity: .65;
+  transform-origin: left;
+  transition: transform var(--dur-slow) var(--ease-out-expo);
+}
 .galgame-dialog__next kbd { display: none; }
 .galgame-dialog__body .galgame-tool-progress {
   position: absolute;
@@ -228,4 +258,43 @@
 
 @media (prefers-reduced-motion: reduce) {
   .galgame-dialog__caret { animation: none; }
+}
+
+.vn-stage .galgame-dialog {
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto;
+  gap: 3px 10px; padding: 8px 2px 9px; align-content: center;
+  border: none; border-radius: 0; box-shadow: none; background: transparent; backdrop-filter: none;
+  color: var(--dock-ink);
+}
+.vn-stage .galgame-dialog__resize-handle { inset: 0 auto auto 40%; width: 20%; height: 8px; }
+.vn-stage .galgame-dialog__meta { grid-area: 1 / 1; gap: 10px; }
+.vn-stage .galgame-dialog__speaker {
+  color: var(--dock-action); font-size: calc(16px * var(--dialog-meta-scale));
+  display: flex; align-items: center; gap: 9px;
+}
+.vn-stage .galgame-dialog__speaker span { width: 8px; height: 8px; background: currentColor; transform: rotate(45deg); margin-left: 3px; }
+.vn-stage [data-speaker="student"] .galgame-dialog__speaker { color: #b9dcff; }
+.vn-stage .galgame-dialog__position { margin-inline-start: 3px; }
+.vn-stage .galgame-dialog__body, .vn-stage .galgame-dialog__transcript { grid-area: 2 / 1 / 3 / -1; }
+.vn-stage .galgame-dialog__controls { grid-area: 1 / 2; }
+.vn-stage .galgame-dialog__next { padding: 0 11px; border-radius: 9px; }
+.vn-stage .galgame-dialog__line {
+  font-size: calc(clamp(16px, 1.25vw, 20px) * var(--font-scale) * var(--dialog-body-scale)); line-height: 1.6;
+  min-height: 1lh; max-height: max(2lh, min(14dvh, 5lh));
+  scrollbar-width: thin;
+}
+.vn-stage .galgame-dialog__transcript { block-size: min(26dvh, 280px); }
+.vn-stage .galgame-dialog__progress { inset-inline: 0; height: 1px; }
+.vn-stage .galgame-dialog__body .galgame-tool-progress { position: static; margin: 3px 0 0; }
+@container (max-width: 540px) {
+  .vn-stage .galgame-dialog { column-gap: 3px; }
+  .vn-stage .galgame-dialog__meta { gap: 3px; }
+  .vn-stage .galgame-dialog__speaker { font-size: 14px; }
+  .vn-stage .galgame-dialog__next { padding-inline: 5px; }
+  .vn-stage .galgame-dialog__line { max-height: 3lh; }
+}
+
+@container (max-width: 230px) {
+  .vn-stage .galgame-dialog__controls { flex-wrap: wrap; }
+  .vn-stage .galgame-dialog:not(:has(.galgame-dialog__transcript)) .galgame-dialog__controls { grid-area: 3 / 1 / span 1 / -1; }
 }

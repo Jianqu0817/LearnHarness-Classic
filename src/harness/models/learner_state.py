@@ -123,9 +123,19 @@ class UserInsight(BaseModel):
     updated_at: datetime = Field(default_factory=utc_now)
 
 
+KnowledgeLevel = Literal["heard_of", "basic", "working", "advanced"]
+
+
+class SelfReportedDomain(BaseModel):
+    """A domain the learner says they know. It is a self-report: never evidence of mastery (P2)."""
+
+    domain: str = Field(..., min_length=1, max_length=60)
+    level: KnowledgeLevel = "basic"
+    note: str = Field(default="", max_length=200)
+
+
 class LearnerProfile(BaseModel):
     """L1 learner static & evolving cognitive profile."""
-
     learner_id: str
     display_name: str = "Learner"
     background: str = ""
@@ -136,6 +146,15 @@ class LearnerProfile(BaseModel):
     cognitive_style_summary: str = ""
     style_notes: list[str] = Field(default_factory=list)
     practice_preference: PracticePreference = "dual_track"
+    # Detailed onboarding portrait. All optional so older stored profiles keep loading.
+    interests: list[str] = Field(default_factory=list)
+    personality_notes: str = ""
+    teaching_style_preferences: list[str] = Field(default_factory=list)
+    learning_habits: list[str] = Field(default_factory=list)
+    friction_points: list[str] = Field(default_factory=list)
+    self_reported_knowledge: list[SelfReportedDomain] = Field(default_factory=list)
+    onboarding_completed_at: datetime | None = None
+    onboarding_skipped_at: datetime | None = None
 
     @model_validator(mode="after")
     def _require_practice_for_depth(self) -> LearnerProfile:

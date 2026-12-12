@@ -1,11 +1,15 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import Inochi2DAvatarEngine from './Inochi2DAvatarEngine';
 import Live2DAvatarEngine from './Live2DAvatarEngine';
+import type { Inochi2DPackage } from './inochi2dModel';
+import type { LangCorePackage } from './langcoreAvatar';
 import type { Live2DPackage } from './live2dBridge';
 import './avatar.css';
 
 const DEFAULT_PERSONA = 'mentor_warm';
+const LangCoreAvatarEngine = lazy(() => import('./LangCoreAvatarEngine'));
 
-type AvatarRig = 'sprite' | 'layered_2d' | 'live2d';
+type AvatarRig = 'sprite' | 'layered_2d' | 'live2d' | 'inochi2d' | 'langcore';
 
 interface CharacterPackage {
   name: string;
@@ -14,6 +18,8 @@ interface CharacterPackage {
   poses?: Record<string, string>;
   portrait: string;
   live2d?: Live2DPackage;
+  inochi2d?: Inochi2DPackage;
+  langcore?: LangCorePackage;
   pointer_theme?: { color: string; tip_glow: string; sprite_holds_stick?: boolean };
 }
 
@@ -23,6 +29,11 @@ export interface AvatarRendererProps {
   pose?: string;
   pointing?: boolean;
   compact?: boolean;
+  closeup?: boolean;
+  speaking?: boolean;
+  listening?: boolean;
+  beat?: number;
+  question?: boolean;
   className?: string;
 }
 
@@ -109,23 +120,32 @@ function AvatarPortrait({
   pose = 'idle',
   pointing = false,
   compact = false,
+  closeup = false,
+  speaking = false,
+  listening = false,
+  beat, question,
   className,
 }: AvatarRendererProps) {
   const loaded = useCharacter(personaId);
   const [failedSources, setFailedSources] = useState<string[]>([]);
   const [{ current, outgoing }, setFrames] = useState<SpriteTransition>({});
   const [liveStatus, setLiveStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const waitForLive = useCallback(() => setLiveStatus('loading'), []);
   const showLive = useCallback(() => setLiveStatus('ready'), []);
   const hideLive = useCallback(() => setLiveStatus('failed'), []);
-  const { sprites, poses, portrait, live2d } = loaded?.character ?? {};
+  const { sprites, poses, portrait, live2d, inochi2d, langcore, rig_type: rigType, pointer_theme } = loaded?.character ?? {};
   const posture = pointing ? 'point' : poseAliases[pose] ?? pose;
   const aliases = emotionAliases[emotion] ?? [];
   const expression = [emotion, ...aliases].find(key => sprites?.[key]) ?? aliases[0] ?? emotion;
-  const pointingSprite = posture === 'point'
+  // Inochi holds an empty gesture hand; the board draws the single target-aligned rod.
+  // Do not pair that rod with a second stick baked into an older fallback image.
+  const useBareHandFallback = rigType === 'inochi2d' && posture === 'point' && pointer_theme?.sprite_holds_stick;
+  const pointingSprite = posture === 'point' && !useBareHandFallback
     ? sprites?.point_board ?? poses?.point_board ?? poses?.point
     : undefined;
-  const expressionSprite = emotion !== 'neutral' ? sprites?.[expression] : undefined;
-  const poseSprite = posture !== 'idle'
+  const expressionSprite = emotion !== 'neutral' && !(useBareHandFallback && expression === 'point_board')
+    ? sprites?.[expression] : undefined;
+  const poseSprite = useBareHandFallback ? sprites?.explaining : posture !== 'idle'
     ? poses?.[pose] ?? poses?.[posture] ?? sprites?.[pose]
     : undefined;
 
@@ -138,7 +158,11 @@ function AvatarPortrait({
   const name = loaded?.character.name ?? '';
 
   const liveReady = !compact && liveStatus === 'ready';
-  const model = !compact && liveStatus !== 'failed' && loaded?.character.rig_type === 'live2d' ? live2d?.model : undefined;
+  const useLive = !compact && liveStatus !== 'failed';
+  const model = useLive && rigType === 'live2d' ? live2d?.model : undefined;
+  const inochiModel = useLive && rigType === 'inochi2d' ? inochi2d : undefined;
+  const langCoreModel = useLive && rigType === 'langcore' ? langcore : undefined;
+  const animatedRig = rigType === 'live2d' || rigType === 'inochi2d' || rigType === 'langcore';
   const poseCue = posture === 'explain' ? 'explaining' : posture === 'think' ? 'curious' : posture;
   const cues = [
     ...(posture === 'point' ? ['point_board'] : []),
@@ -147,6 +171,7 @@ function AvatarPortrait({
   ];
   const liveExpression = cues.map(cue => live2d?.expression_map?.[cue]).find(Boolean);
   const liveMotion = cues.map(cue => live2d?.motion_map?.[cue]).find(Boolean);
+  const puppetExpression = cues.find(cue => Object.hasOwn(inochi2d?.expressions ?? {}, cue));
 
   useEffect(() => {
     if (compact || !source || source === current?.source) return;
@@ -171,7 +196,9 @@ function AvatarPortrait({
   return (
     <span
       className={['lesson-avatar', compact && 'lesson-avatar--compact', className].filter(Boolean).join(' ')}
-      data-rig={liveReady ? 'live2d' : loaded?.character.rig_type === 'live2d' ? 'sprite' : loaded?.character.rig_type}
+      data-closeup={closeup && rigType === 'langcore' || undefined}
+      data-rig={animatedRig && !liveReady ? 'sprite' : rigType}
+      data-rig-fallback={liveStatus === 'failed' ? rigType : undefined}
       data-persona={loaded?.id ?? personaId}
       data-emotion={expression}
       data-pose={posture}
@@ -206,6 +233,14 @@ function AvatarPortrait({
       {model && directory && <Live2DAvatarEngine model={model} directory={directory}
         expression={liveExpression} motion={liveMotion} name={name} ready={liveReady}
         onReady={showLive} onFallback={hideLive} />}
+      {inochiModel && directory && <Inochi2DAvatarEngine rig={inochiModel} directory={directory}
+        expression={puppetExpression} pointing={posture === 'point'} name={name} ready={liveReady}
+        onReady={showLive} onFallback={hideLive} />}
+      {langCoreModel && directory && <Suspense fallback={null}>
+        <LangCoreAvatarEngine model={langCoreModel} directory={directory}
+          expression={listening ? 'listening' : emotion} pose={posture} closeup={closeup} speaking={speaking} beat={beat} question={question}
+          pointing={posture === 'point'} name={name} ready={liveReady} onReady={showLive} onLoading={waitForLive} onFallback={hideLive} />
+      </Suspense>}
     </span>
   );
 }

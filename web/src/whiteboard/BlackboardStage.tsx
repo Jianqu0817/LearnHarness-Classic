@@ -20,7 +20,7 @@ type BlackboardStageProps = {
   boardFocus?: boolean;
   boardExpanded?: boolean;
   onToggleBoardExpanded?: () => void;
-  compactTitle?: string;
+  lecture?: {title: string; pointerLabel?: string};
   onToggleBoardFocus?: () => void;
   dock?: ReactNode;
 };
@@ -176,7 +176,7 @@ function downloadBoard(pages: BoardPage[]) {
 }
 
 export function BlackboardStage({ pages, activePageId, onPageChange, variant = "chalk", onSubmitConceptMap, conceptSubmitBusy,
-  boardFocus, onToggleBoardFocus, boardExpanded, onToggleBoardExpanded, compactTitle, dock }: BlackboardStageProps) {
+  boardFocus, onToggleBoardFocus, boardExpanded, onToggleBoardExpanded, lecture, dock }: BlackboardStageProps) {
   const conceptDrafts = useClassroomStore(state => state.conceptDrafts);
   const editConceptDraft = useClassroomStore(state => state.editConceptDraft);
   const currentIndex = Math.max(0, pages.findIndex(page => page.id === activePageId));
@@ -195,10 +195,13 @@ export function BlackboardStage({ pages, activePageId, onPageChange, variant = "
     if (selected.left < available.left) list.scrollLeft -= available.left - selected.left;
   }, [activePage?.id]);
 
+  const download = <button type="button" className="blackboard__download" onClick={() => downloadBoard(pages)} disabled={!pages.some(page => page.blocks.length)} aria-label="导出笔记" title="导出全部板书为 Markdown">
+          <Download size={15} strokeWidth={1.7} aria-hidden="true" /><span>导出笔记</span>
+        </button>;
   return <section className="blackboard" data-variant={variant} data-board-stage data-board-page={activePage?.id} aria-label="课堂板书">
-    <header className="blackboard__toolbar">
+    {!lecture && <header className="blackboard__toolbar">
       <div className="blackboard__heading"><PenLine size={16} strokeWidth={1.7} aria-hidden="true" />
-        <span title={compactTitle}>{compactTitle || "课堂板书"}</span>
+        <span>课堂板书</span>
       </div>
       <div className="blackboard__tools">
         {onToggleBoardFocus && <button type="button" className="blackboard__download blackboard__focus"
@@ -213,13 +216,13 @@ export function BlackboardStage({ pages, activePageId, onPageChange, variant = "
           {boardExpanded ? <Minimize2 size={15} aria-hidden="true" /> : <Maximize2 size={15} aria-hidden="true" />}
           <span>{boardExpanded ? "退出放大" : "放大板书"}</span>
         </button>}
-        <button type="button" className="blackboard__download" onClick={() => downloadBoard(pages)} disabled={!pages.some(page => page.blocks.length)} aria-label="导出笔记" title="导出全部板书为 Markdown">
-          <Download size={15} strokeWidth={1.7} aria-hidden="true" /><span>导出笔记</span>
-        </button>
+        {download}
       </div>
-    </header>
+    </header>}
     <nav className="blackboard__pagination" aria-label="板书分页">
-      <div ref={pageList} className="blackboard__pages">
+      {lecture && pages.length === 1 ? <strong className="blackboard__topic" title={lecture.title}>
+        {activePage.title === "第 1 页" ? lecture.title : activePage.title}
+      </strong> : <div ref={pageList} className="blackboard__pages">
         {pages.map((page, index) => <button
           key={page.id}
           ref={currentIndex === index ? selectedTab : undefined}
@@ -232,12 +235,14 @@ export function BlackboardStage({ pages, activePageId, onPageChange, variant = "
           <span className="blackboard__page-num" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
           <span className="blackboard__page-title">{page.title === `第 ${index + 1} 页` ? "板书" : page.title}</span>
         </button>)}
-      </div>
-      <div className="blackboard__arrows">
+      </div>}
+      {lecture?.pointerLabel && <span className="blackboard__cue" title={lecture.pointerLabel}>{lecture.pointerLabel}</span>}
+      {(!lecture || pages.length > 1) && <div className="blackboard__arrows">
         <button type="button" aria-label="上一页" title="上一页" disabled={currentIndex <= 0} onClick={() => onPageChange(pages[currentIndex - 1].id)}><ChevronLeft size={16} aria-hidden="true" /></button>
         <span aria-label={`第 ${currentIndex + 1} 页，共 ${pages.length} 页`}>{currentIndex + 1} / {pages.length}</span>
         <button type="button" aria-label="下一页" title="下一页" disabled={currentIndex >= pages.length - 1} onClick={() => onPageChange(pages[currentIndex + 1].id)}><ChevronRight size={16} aria-hidden="true" /></button>
-      </div>
+      </div>}
+      {lecture && download}
     </nav>
     <div className="blackboard__frame">
       <div className="blackboard__surface" ref={scroller} data-board-viewport>

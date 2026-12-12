@@ -248,6 +248,72 @@
           ],
           "title": "Practice Preference",
           "type": "string"
+        },
+        "interests": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Interests",
+          "type": "array"
+        },
+        "personality_notes": {
+          "default": "",
+          "title": "Personality Notes",
+          "type": "string"
+        },
+        "teaching_style_preferences": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Teaching Style Preferences",
+          "type": "array"
+        },
+        "learning_habits": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Learning Habits",
+          "type": "array"
+        },
+        "friction_points": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Friction Points",
+          "type": "array"
+        },
+        "self_reported_knowledge": {
+          "items": {
+            "$ref": "#/$defs/SelfReportedDomain"
+          },
+          "title": "Self Reported Knowledge",
+          "type": "array"
+        },
+        "onboarding_completed_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Onboarding Completed At"
+        },
+        "onboarding_skipped_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Onboarding Skipped At"
         }
       },
       "required": [
@@ -446,6 +512,39 @@
         "conclusion_prop_id"
       ],
       "title": "ReasoningChain",
+      "type": "object"
+    },
+    "SelfReportedDomain": {
+      "description": "A domain the learner says they know. It is a self-report: never evidence of mastery (P2).",
+      "properties": {
+        "domain": {
+          "maxLength": 60,
+          "minLength": 1,
+          "title": "Domain",
+          "type": "string"
+        },
+        "level": {
+          "default": "basic",
+          "enum": [
+            "heard_of",
+            "basic",
+            "working",
+            "advanced"
+          ],
+          "title": "Level",
+          "type": "string"
+        },
+        "note": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "domain"
+      ],
+      "title": "SelfReportedDomain",
       "type": "object"
     },
     "UserInsight": {

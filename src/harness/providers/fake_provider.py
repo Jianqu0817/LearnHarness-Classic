@@ -39,10 +39,12 @@ class FakeLLMProvider(LLMProvider):
             goal = answers[-1] if ready else ""
             materials = "已附材料" if context["source_excerpts"] else "无指定材料"
             level = "从简短示例开始，在课中确认起点"
+            depth = context.get("previous_brief", {}).get("target_depth") or context.get("default_target_depth", "apply")
+            depth_label = {"overview": "了解大意", "apply": "能应用", "mastery": "深入掌握"}[depth]
             if ready:
                 reply = (
                     f"（离线演示）主题：{topic}。目标：{goal}。材料：{materials}。"
-                    f"先学到能应用，{level}。你可以确认开始备课，也可以继续调整。"
+                    f"先学到{depth_label}，{level}。你可以确认开始备课，也可以继续调整。"
                 )
             else:
                 reply = "（离线演示）学完这节课，你最想能独自完成什么？"
@@ -54,7 +56,7 @@ class FakeLLMProvider(LLMProvider):
                 "goal_evidence": goal,
                 "materials": materials,
                 "level": level,
-                "target_depth": "apply",
+                "target_depth": depth,
                 "scenario": "general",
             }
             yield StreamDelta(text_delta=json.dumps(payload, ensure_ascii=False), prompt_tokens=70, completion_tokens=50)
@@ -466,7 +468,9 @@ class FakeLLMProvider(LLMProvider):
             tc_args = json.dumps(
                 {
                     "query": last_user[:40],
-                    "quote": "We suspect that for large values of d_k, the dot products grow large in magnitude, pushing the softmax function into regions where it has extremely small gradients.",
+                    **({} if "## Course sources" in sys_text else {
+                        "quote": "We suspect that for large values of d_k, the dot products grow large in magnitude, pushing the softmax function into regions where it has extremely small gradients.",
+                    }),
                 },
                 ensure_ascii=False,
             )

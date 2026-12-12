@@ -3,10 +3,51 @@
 import json
 import sys
 
+import pytest
 from fastapi.testclient import TestClient
 
 from src.api.app import create_app
 from src.harness.providers.registry import HarnessSettings
+from tools import glm_flash_launcher
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+@pytest.mark.parametrize("windowed", [False, True])
+def test_frozen_launcher_prefers_saved_values_using_the_runtime_dotenv(tmp_path, monkeypatch, legacy, windowed):
+    from src.harness import runtime, webview_desktop
+
+    data = tmp_path / "LearnHarness-Classic" / "data"
+    data.mkdir(parents=True)
+    env = (data.parent if legacy else data) / ".env"
+    env.write_text("LLM_STRONG_MODEL=saved-model\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.delenv("LH_DATA_DIR", raising=False)
+    monkeypatch.setenv("LLM_STRONG_MODEL", "inherited-model")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "argv", ["fixture.exe"])
+    opened = []
+    monkeypatch.setattr(runtime, "LearningHarnessRuntime", HarnessSettings)
+
+    def record_gui_launch(settings):
+        assert sys.stdout is not None and sys.stderr is not None
+        if windowed:
+            assert sys.stdout.writable() and sys.stderr.writable()
+        opened.append(settings)
+
+    monkeypatch.setattr(webview_desktop, "run_webview_desktop", record_gui_launch)
+
+    with monkeypatch.context() as streams:
+        if windowed:
+            streams.setattr(sys, "stdout", None)
+            streams.setattr(sys, "stderr", None)
+        glm_flash_launcher.main()
+        if windowed:
+            assert sys.stdout is None and sys.stderr is None
+
+    settings, = opened
+    assert settings.dotenv_path.samefile(env)
+    assert settings.llm_strong_model == "saved-model"
 
 
 def test_serves_spa_bundle_and_persona_overrides(tmp_path, monkeypatch):

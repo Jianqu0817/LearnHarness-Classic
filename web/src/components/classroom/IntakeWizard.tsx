@@ -1,9 +1,9 @@
 import {useEffect, useLayoutEffect, useRef, useState, type FormEvent} from 'react'
 import {ArrowLeft, BookOpenCheck, Clock3, FileText, Paperclip, Plus, Send} from 'lucide-react'
 import {
-  createSession, getIntake, prepareIntake, RequestError, sendIntakeMessage, startIntake, uploadGrounding,
+  confirmIntake, createSession, getIntake, prepareIntake, RequestError, sendIntakeMessage, startIntake, uploadGrounding,
 } from '../../app/connection'
-import type {Catalog, IntakeView, Scenario, TargetDepth} from '../../app/protocol'
+import type {Catalog, IntakeConfirmation, IntakeView, Scenario, TargetDepth} from '../../app/protocol'
 import {submitTextarea} from '../../app/shortcuts'
 import {MarkdownText} from '../MarkdownText'
 
@@ -14,6 +14,87 @@ const actions = {
 }
 const preparationLabels = {researching:'正在查找课程资料…', compiling:'正在生成课程蓝图…'}
 type PreparedLesson = {id:string; title:string; displayScene?:string}
+const scenarioOptions = {paper:'论文深读', exam:'考试备考', skill:'技能实操', general:'通识探索'}
+const depthOptions = {overview:'了解概念', apply:'能够应用', mastery:'深入掌握并迁移'}
+const startingPoints = [
+  {value:'background', label:'从必要背景讲起'},
+  {value:'apply', label:'已有基础，直接看怎么用'},
+] as const
+
+function IntakeRecoveryForm({draft, updatedAt, editable, onConfirm}: {
+  draft: NonNullable<IntakeView['recovery']>
+  updatedAt: string
+  editable: boolean
+  onConfirm: (confirmation: IntakeConfirmation) => void
+}) {
+  const [topic, setTopic] = useState(draft.topic)
+  const [goalChoice, setGoalChoice] = useState<'saved' | 'new' | null>(draft.previous_goal ? null : 'new')
+  const [newGoal, setNewGoal] = useState(draft.previous_goal ? '' : draft.goal)
+  const [startingPoint, setStartingPoint] = useState<IntakeConfirmation['starting_point']>()
+  const [scenario, setScenario] = useState(draft.scenario)
+  const [depth, setDepth] = useState(draft.target_depth)
+  const form = useRef<HTMLFormElement>(null)
+  const goal = goalChoice === 'saved' ? draft.previous_goal : goalChoice === 'new' ? newGoal : ''
+  const canConfirm = editable && !!startingPoint && !!topic.trim() && !!goal.trim()
+
+  useLayoutEffect(() => { form.current?.scrollIntoView({block:'nearest'}) }, [])
+
+  return <form ref={form} className="setup-fields learning-contract" aria-label="确认开课草稿" onSubmit={event => {
+    event.preventDefault()
+    if (canConfirm && startingPoint) onConfirm({
+      updated_at:updatedAt, topic:topic.trim(), goal:goal.trim(),
+      starting_point:startingPoint, scenario, target_depth:depth,
+    })
+  }}>
+    <h3>确认开课草稿</h3>
+    <p role="status">{draft.reason === 'length' ? '备课助手没能整理完这轮回复。' : '上一条回复还没整理成开课计划。'}
+      你的回复和已添加的资料都保留了，确认下方信息即可继续。</p>
+    <label>学习主题<input value={topic} maxLength={120} disabled={!editable} required
+      onChange={event => setTopic(event.target.value)}/></label>
+    {draft.previous_goal && <>
+      <dl style={{overflowWrap:'anywhere'}}>
+        <dt className="eyebrow">上次已确认的目标</dt><dd>{draft.previous_goal}</dd>
+        <dt className="eyebrow">最新回复（仅供参考）</dt><dd>{draft.latest_message}</dd>
+      </dl>
+      <fieldset className="setup-fields">
+        <legend>这次用哪个学习目标？</legend>
+        <div className="inline-actions">
+          <label className="intake-starting-point">
+            <input type="radio" name="intake-goal-choice" checked={goalChoice === 'saved'} disabled={!editable}
+              onChange={() => setGoalChoice('saved')}/>沿用上次目标
+          </label>
+          <label className="intake-starting-point">
+            <input type="radio" name="intake-goal-choice" checked={goalChoice === 'new'} disabled={!editable}
+              onChange={() => setGoalChoice('new')}/>填写新目标
+          </label>
+        </div>
+      </fieldset>
+    </>}
+    {goalChoice === 'new' && <label>学完希望能做什么？
+      <textarea value={newGoal} maxLength={600} rows={2} disabled={!editable} required
+        onChange={event => setNewGoal(event.target.value)}/>
+    </label>}
+    <div className="setup-options">
+      <label>学习场景<select value={scenario} disabled={!editable} onChange={event => setScenario(event.target.value as Scenario)}>
+        {Object.entries(scenarioOptions).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select></label>
+      <label>目标深度<select value={depth} disabled={!editable} onChange={event => setDepth(event.target.value as TargetDepth)}>
+        {Object.entries(depthOptions).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select></label>
+    </div>
+    <fieldset className="setup-fields">
+      <legend>你想从哪儿开始？</legend>
+      <div className="inline-actions">
+        {startingPoints.map(({value, label}) => <label className="intake-starting-point" key={value}>
+          <input type="radio" name="intake-starting-point" value={value} checked={startingPoint === value}
+            disabled={!editable} onChange={() => setStartingPoint(value)}/>
+          {label}
+        </label>)}
+      </div>
+    </fieldset>
+    <button type="submit" className="primary" disabled={!canConfirm}><BookOpenCheck/>确认并备课</button>
+  </form>
+}
 
 export function IntakeWizard({choices, persona, scene, busy, onBusy, onEnter}: {
   choices: Catalog
@@ -33,7 +114,7 @@ export function IntakeWizard({choices, persona, scene, busy, onBusy, onEnter}: {
   const [selectedPersona, setPersona] = useState(persona)
   const [selectedScene, setScene] = useState(scene)
   const [scenario, setScenario] = useState<Scenario>('paper')
-  const [depth, setDepth] = useState<TargetDepth>('apply')
+  const [depth, setDepth] = useState<TargetDepth>()
   const [action, setAction] = useState<keyof typeof actions | null>(null)
   const [error, setError] = useState('')
   const [retryPrepare, setRetryPrepare] = useState(false)
@@ -216,42 +297,58 @@ export function IntakeWizard({choices, persona, scene, busy, onBusy, onEnter}: {
 
   function prepare() {
     if (!courseId || !editable || !ready) return
-    void run('prepare', async () => {
-      const latest = await refresh(courseId)
-      if (!mounted.current) return
-      if (!latest) throw Error('找不到原来的课前记录，请重新确认学习目标。')
-      if (latest.phase === 'lesson') {
-        await enter({id:latest.id, title:latest.title})
-        return
-      }
-      if (latest.preparation) return
-      if (latest.phase !== 'ready' || !latest.decision.ready) throw Error('本课学习计划已更新，请先确认学习目标和资料。')
+    void run('prepare', () => prepareDraft(courseId))
+  }
 
-      let prepared: PreparedLesson
-      const pending: NonNullable<typeof pendingPreparation.current> = {controller:new AbortController()}
-      pendingPreparation.current = pending
+  function confirmDraft(confirmation: IntakeConfirmation) {
+    if (!courseId || !editable || !view?.recovery) return
+    void run('prepare', async () => {
       try {
-        const {session} = await prepareIntake(courseId, persona, scene, pending.controller.signal)
-        prepared = {id:session.session_id, title:session.topic}
+        const confirmed = await confirmIntake(courseId, confirmation)
+        if (mounted.current) setView(confirmed)
       } catch (err) {
-        if (!mounted.current) return
-        if (pending.lesson) prepared = pending.lesson
-        else {
-          // A lost response may already have created the lesson. Confirm the same draft before retrying.
-          const current = await refresh(courseId).catch(() => {throw Error('无法确认备课是否完成，请先重新读取草稿。')})
-          if (!mounted.current) return
-          if (current?.phase === 'lesson') prepared = {id:current.id, title:current.title}
-          else if (current?.preparation) return
-          else {
-            setRetryPrepare(current?.phase === 'ready')
-            throw err
-          }
-        }
-      } finally {
-        pendingPreparation.current = null
+        await refresh(courseId)
+        throw err
       }
-      await enter(prepared)
+      await prepareDraft(courseId)
     })
+  }
+
+  async function prepareDraft(courseId: string) {
+    const latest = await refresh(courseId)
+    if (!mounted.current) return
+    if (!latest) throw Error('找不到原来的课前记录，请重新确认学习目标。')
+    if (latest.phase === 'lesson') {
+      await enter({id:latest.id, title:latest.title})
+      return
+    }
+    if (latest.preparation) return
+    if (latest.phase !== 'ready' || !latest.decision.ready) throw Error('本课学习计划已更新，请先确认学习目标和资料。')
+
+    let prepared: PreparedLesson
+    const pending: NonNullable<typeof pendingPreparation.current> = {controller:new AbortController()}
+    pendingPreparation.current = pending
+    try {
+      const {session} = await prepareIntake(courseId, persona, scene, pending.controller.signal)
+      prepared = {id:session.session_id, title:session.topic}
+    } catch (err) {
+      if (!mounted.current) return
+      if (pending.lesson) prepared = pending.lesson
+      else {
+        // A lost response may already have created the lesson. Confirm the same draft before retrying.
+        const current = await refresh(courseId).catch(() => {throw Error('无法确认备课是否完成，请先重新读取草稿。')})
+        if (!mounted.current) return
+        if (current?.phase === 'lesson') prepared = {id:current.id, title:current.title}
+        else if (current?.preparation) return
+        else {
+          setRetryPrepare(current?.phase === 'ready')
+          throw err
+        }
+      }
+    } finally {
+      pendingPreparation.current = null
+    }
+    await enter(prepared)
   }
 
   function skip() {
@@ -259,6 +356,8 @@ export function IntakeWizard({choices, persona, scene, busy, onBusy, onEnter}: {
       const initialTopic = view?.messages.some(item => item.role === 'user') ? view.title : message.trim()
       setTopic(initialTopic)
     }
+    setScenario(view?.decision.scenario ?? view?.recovery?.scenario ?? scenario)
+    setDepth(view?.decision.target_depth ?? view?.recovery?.target_depth ?? depth)
     setError('')
     setDirect(true)
   }
@@ -310,11 +409,14 @@ export function IntakeWizard({choices, persona, scene, busy, onBusy, onEnter}: {
               {choices.scenes.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
             </select></label>
             <label>学习场景<select value={scenario} disabled={!editable} onChange={event => setScenario(event.target.value as Scenario)}>
-              <option value="paper">论文深读</option><option value="exam">考试备考</option>
-              <option value="skill">技能实操</option><option value="general">通识探索</option>
+              {Object.entries(scenarioOptions).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select></label>
-            <label>目标深度<select value={depth} disabled={!editable} onChange={event => setDepth(event.target.value as TargetDepth)}>
-              <option value="overview">了解概念</option><option value="apply">能够应用</option><option value="mastery">深入掌握并迁移</option>
+            <label>目标深度<select value={depth ?? ''} disabled={!editable} onChange={event => {
+              const value = event.target.value as TargetDepth | ''
+              setDepth(value || undefined)
+            }}>
+              <option value="">使用个人默认设置</option>
+              {Object.entries(depthOptions).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select></label>
           </div>
         </form> : <>
@@ -335,11 +437,13 @@ export function IntakeWizard({choices, persona, scene, busy, onBusy, onEnter}: {
               <div className="classroom-rich-text"><MarkdownText source={item.content}/></div>
             </div>) : <p>这次想学什么？学完希望能做什么？也可以先添加一份资料。</p>}
           </div>
+          {view?.recovery && <IntakeRecoveryForm key={view.id + view.updated_at}
+            draft={view.recovery} updatedAt={view.updated_at} editable={editable} onConfirm={confirmDraft}/>}
           <form onSubmit={send} className="setup-fields">
             <textarea ref={replyInput} aria-label="回复备课助手" value={message} rows={2} readOnly={!editable}
               onKeyDown={event => submitTextarea(event, editable && !!draftMessage)}
               onChange={event => setMessage(event.target.value)} placeholder="例如：我学过矩阵，想会用特征值判断哪些方向只会缩放。"/>
-            <button type="submit" className={ready ? 'button' : 'primary'} style={{justifySelf:'end'}} disabled={!editable || !draftMessage}
+            <button type="submit" className={ready || view?.recovery ? 'button' : 'primary'} style={{justifySelf:'end'}} disabled={!editable || !draftMessage}
               title={unanswered && !message.trim() ? '重试上一条（Ctrl+Enter）' : '发送（Ctrl+Enter）'}>
               <Send/>{unanswered && !message.trim() ? '重试上一条' : '发送'}
             </button>
@@ -389,7 +493,7 @@ export function IntakeWizard({choices, persona, scene, busy, onBusy, onEnter}: {
             </button>}
             {direct ? <button type="submit" className="primary" form="direct-course" disabled={!editable || !topic.trim()}>
               <Plus/>{action === 'direct' ? actions.direct : '确认主题并开课'}
-            </button> : <button type="button" className={trackingPreparation ? 'primary setup-progress-button' : 'primary'}
+            </button> : (!view?.recovery || trackingPreparation) && <button type="button" className={trackingPreparation ? 'primary setup-progress-button' : 'primary'}
               disabled={!editable || !ready} onClick={prepare}>
               {trackingPreparation ? <><Clock3/>{prepareLabel}</> : <><BookOpenCheck/>{retryPrepare ? '重试备课' : '一键备课开讲'}</>}
             </button>}

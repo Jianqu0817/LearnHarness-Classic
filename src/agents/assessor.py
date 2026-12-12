@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +13,7 @@ from pydantic import ValidationError
 
 from ..harness.gates import IsolatedAssessorInput
 from ..harness.models.assessment_report import AssessmentReport
-from ..harness.providers.base import LLMProvider, ModelSlot, ProviderMessage
+from ..harness.providers.base import LLMProvider, LLMResult, ModelSlot, ProviderMessage
 from ._prompts import load_skill_prompt
 
 
@@ -81,6 +82,7 @@ class AssessorAgent:
         isolated_input: IsolatedAssessorInput,
         provider: LLMProvider,
         model_name: str,
+        on_result: Callable[[LLMResult], None] | None = None,
     ) -> tuple[AssessmentReport, int, int]:
         user_payload = isolated_input.model_dump_json()
         schema = AssessmentReport.model_json_schema()
@@ -91,6 +93,10 @@ class AssessorAgent:
             self._load_skill()
             + "\n\nFollow the output schema exactly, including enum values and nested object types."
             " Identity, isolation and timestamp fields are supplied by the runtime; omit them."
+            "\n只输出紧凑 JSON。summary 面向学生，用两三句中文写清已做到什么、下一步练什么，"
+            "不要复述评分字段、内部编号或诊断过程。若本次仍有误区，在 misconception_detected 中"
+            "用「」逐字引学生的错误原话，不拿正确答案当错答。若已独立纠正并验证，不把历史错误当成未解误区。"
+            "对同一知识点沿用 prior_knowledge_snapshot 中的 concept_id，不能将教师展示的例子视为学生自创。"
             "\nOutput JSON Schema:\n"
             + json.dumps(schema, ensure_ascii=False, separators=(",", ":"))
         )
@@ -114,11 +120,15 @@ class AssessorAgent:
                 slot=ModelSlot.STRONG,
                 temperature=0.1,
             )
+            if on_result:
+                on_result(result)
             prompt_tokens += result.prompt_tokens
             completion_tokens += result.completion_tokens
             try:
                 return _parse_report(result.content, isolated_input), prompt_tokens, completion_tokens
             except ValueError as error:
+                if result.stop_reason in {"length", "max_tokens"}:
+                    raise AssessmentParseError("课后评估达到模型输出上限，请提高输出上限后重试。") from error
                 error_description = _error_description(error)
                 if attempt == 1:
                     raise AssessmentParseError(f"Invalid assessment report after one repair: {error_description}") from error

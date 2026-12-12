@@ -13,7 +13,12 @@ from src.harness.providers.registry import HarnessSettings
 def test_api_end_to_end_grounding_memory_and_mock_stream(tmp_path: Path) -> None:
     settings = HarnessSettings(lh_data_dir=str(tmp_path), fake_provider=True)
     app = create_app(settings=settings, force_fake=True)
-    client = TestClient(app)
+    # Keep a single event loop alive between the accepted turn and its SSE subscriber.
+    with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000)) as client:
+        _exercise_classroom(client, tmp_path)
+
+
+def _exercise_classroom(client: TestClient, tmp_path: Path) -> None:
 
     # 1. Health check
     resp = client.get("/api/health")
@@ -58,6 +63,7 @@ def test_api_end_to_end_grounding_memory_and_mock_stream(tmp_path: Path) -> None
     assert "event: run_started" in body
     assert "event: source_highlight" in body
     assert "event: run_finished" in body
+    assert '"aborted":true' not in body
 
     # 5. Side chat & assessment wait=true
     sc = client.post(f"/api/sessions/{sid}/side-chats", json={"question": "d_k 是什么？"})
@@ -67,6 +73,11 @@ def test_api_end_to_end_grounding_memory_and_mock_stream(tmp_path: Path) -> None
     assert assess.status_code == 200
     assert assess.json()["assessment_job"]["status"] == "completed"
     assert assess.json()["memory_job"]["status"] == "completed"
+    reports = client.get(f"/api/sessions/{sid}/reports").json()
+    assert reports["assessment_current"] and reports["memory_current"]
+    repeated = client.post(f"/api/sessions/{sid}/assess").json()
+    for name in ("assessment_job", "memory_job"):
+        assert repeated[name]["job_id"] == reports[name]["job_id"] == assess.json()[name]["job_id"]
 
     # 6. Transparent memory CRUD API
     mem = client.get("/api/learners/api_user/memory").json()
@@ -85,6 +96,8 @@ def test_api_end_to_end_grounding_memory_and_mock_stream(tmp_path: Path) -> None
 
     # 7. Mock stream yields all 5 EducationSys event types
     with client.stream("GET", "/api/mock/stream?delay_ms=0") as mock_sse:
+        assert mock_sse.headers["cache-control"] == "no-cache"
+        assert mock_sse.headers["x-accel-buffering"] == "no"
         mock_body = "".join(mock_sse.iter_text())
     for ev_name in ("stage_change", "source_highlight", "whiteboard_patch", "interaction_card", "evidence_logged"):
         assert f"event: {ev_name}" in mock_body
@@ -106,7 +119,7 @@ def test_text_material_revisions_keep_their_original_anchors(tmp_path: Path) -> 
     legacy_id = "doc_e79a5e8b82"  # The old title + first 200 characters ID for this material.
     app.state.runtime.grounding.ingest_text(doc_id=legacy_id, **original)
 
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000)) as client:
         original_url = "/api/grounding/" + legacy_id
         original_chunks = client.get(original_url).raise_for_status().json()["chunks"]
         reimport = client.post("/api/grounding/ingest", json=original).raise_for_status().json()

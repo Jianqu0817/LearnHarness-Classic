@@ -2,8 +2,9 @@
 20 expert-annotated dialogues: high>=6, mid>=4, low>=6, 8-dim-scored>=8. Original English text kept."""
 import json, re, pathlib, sys
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-DL = pathlib.Path("D:/Hackson/_downloads")
-OUT = pathlib.Path("D:/Hackson/eval-sets/golden_tutor_dialogues.jsonl")
+REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
+DL = REPO_ROOT / "_downloads"
+OUT = REPO_ROOT / "eval-sets" / "golden_tutor_dialogues.jsonl"
 OUT.parent.mkdir(parents=True, exist_ok=True)
 
 # ---------- loaders ----------

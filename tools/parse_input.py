@@ -17,7 +17,7 @@ import pymupdf
 
 sys.stdout.reconfigure(encoding="utf-8")
 
-ROOT = Path(r"D:/Hackson")
+ROOT = Path(__file__).resolve().parents[1]
 BOOKS_DIR = ROOT / "books"
 PAPERS_DIR = ROOT / "edu-papers" / "pdf"
 OUT = ROOT / "preprocessed"

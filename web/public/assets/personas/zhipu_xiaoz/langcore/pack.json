@@ -1,0 +1,73 @@
+{
+  "schema": 1,
+  "id": "nemuri",
+  "order": 2,
+  "accent": "#3B6BF6",
+  "assetBase": "./characters/nemuri",
+  "rig": "rig.json",
+  "avatar": {
+    "candidates": ["avatar.png", "parts/face_base.png"],
+    "badgeStyle": "portrait"
+  },
+  "render": {
+    "lockBlinkToSclera": true,
+    "upperLashStrokeY": {
+      "left": [0.637, 0.529, 0.458, 0.367, 0.328, 0.323, 0.409, 0.560, 0.501],
+      "right": [0.502, 0.558, 0.413, 0.323, 0.328, 0.361, 0.454, 0.526, 0.628]
+    },
+    "bangsShadow": {
+      "alpha": 0.14,
+      "offsetY": 16
+    },
+    "eyeGaze": {
+      "irisX": 8.5,
+      "irisUpY": 5.5,
+      "irisDownY": 5.0,
+      "pupilX": 10.5,
+      "pupilUpY": 6.5,
+      "pupilDownY": 6.0,
+      "highlightMainX": 9.5,
+      "highlightMainY": 6.0,
+      "highlightSubX": 7.0,
+      "highlightSubY": 4.5
+    }
+  },
+  "license": "CC-BY-NC-ND-4.0",
+  "i18n": {
+    "zh-CN": {
+      "name": "眠璃",
+      "studioTitle": "眠璃 Studio",
+      "tagline": "夜眠狼耳女仆 · 46 件精模",
+      "featureHint": "蕾丝眼罩、双银铃、蓬松狼耳与三段狼尾物理联动",
+      "keywords": "眠璃 换眠璃 nemuri wolf maid 狼耳 女仆 眼罩 铃铛 狼尾 换角色 switch character"
+    },
+    "zh-TW": {
+      "name": "眠璃",
+      "studioTitle": "眠璃 Studio",
+      "tagline": "夜眠狼耳女僕 · 46 件精模",
+      "featureHint": "蕾絲眼罩、雙銀鈴、蓬鬆狼耳與三段狼尾物理聯動",
+      "keywords": "眠璃 換眠璃 nemuri wolf maid 狼耳 女僕 眼罩 鈴鐺 狼尾 換角色 switch character"
+    },
+    "en": {
+      "name": "Nemuri",
+      "studioTitle": "Nemuri Studio",
+      "tagline": "Sleepy Wolf Maid · 46 Parts",
+      "featureHint": "Lace sleep mask, twin bells, wolf ears & 3-stage fluffy tail",
+      "keywords": "nemuri wolf maid ears tail sleep mask bells gothic switch character"
+    },
+    "ja": {
+      "name": "ネムリ",
+      "studioTitle": "ネムリ Studio",
+      "tagline": "夜眠ウルフメイド · 46パーツ",
+      "featureHint": "アイマスク・銀の鈴・狼耳＆3段もふもふ尻尾の物理連動",
+      "keywords": "ネムリ nemuri 狼耳 ウルフ メイド アイマスク 尻尾 キャラ切替"
+    },
+    "ko": {
+      "name": "네무리",
+      "studioTitle": "네무리 Studio",
+      "tagline": "밤잠 늑대 메이드 · 46파츠",
+      "featureHint": "레이스 안대·은방울·늑대 귀 및 3단 꼬리 물리 연동",
+      "keywords": "네무리 nemuri 늑대 귀 메이드 안대 방울 꼬리 캐릭터 전환"
+    }
+  }
+}

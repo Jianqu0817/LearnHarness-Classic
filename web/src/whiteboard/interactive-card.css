@@ -1,10 +1,11 @@
 .board-card {
   display: grid;
   gap: var(--space-2);
-  padding: var(--space-3);
+  padding: var(--space-4);
   border: var(--line-thin) solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-elevated);
+  box-shadow: var(--shadow-sm);
   color: var(--color-ink);
   font: var(--text-ui-base)/var(--line-ui) var(--font-ui);
 }
@@ -44,6 +45,13 @@
   font: inherit;
 }
 
+.board-card :is(button, .board-card__choice) {
+  transition: background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard),
+    transform var(--dur-fast) var(--ease-spring);
+}
+.board-card button:active:not(:disabled) { transform: scale(.975); }
+
 .board-card__choice {
   display: flex;
   align-items: center;
@@ -58,17 +66,17 @@
   background: var(--color-surface);
   color: inherit;
   font-size: var(--text-ui-sm);
-  font-weight: 650;
+  font-weight: 600;
 }
 
-.board-card :is(button[aria-pressed="true"], button:not(:disabled):hover, .board-card__choice:has(input:checked)) {
+.board-card :is(button[aria-pressed="true"], button:not(:disabled):hover, .board-card__choice:hover, .board-card__choice:has(input:checked)) {
   color: var(--color-accent-ink);
   border-color: var(--color-accent);
   background: var(--color-accent-soft);
 }
 
 .board-card button:disabled { cursor: default; opacity: .5; }
-.board-card :is(button, textarea, input):focus-visible { outline: var(--line-thin) solid var(--color-focus); outline-offset: var(--line-thin); }
+.board-card :is(button, textarea, input):focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 
 .board-card textarea {
   max-width: 100%;

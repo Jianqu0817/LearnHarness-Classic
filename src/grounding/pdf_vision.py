@@ -8,7 +8,7 @@ import math
 import re
 import struct
 import zlib
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import Lock
@@ -55,6 +55,30 @@ def _open_pdf(source: Path | bytes) -> Iterator[pdfium.PdfDocument]:
             yield pdf
     except pdfium.PdfiumError as exc:
         raise ValueError("无法读取或渲染来源 PDF。") from exc
+
+
+def extract_pdf_text(source: Path | bytes, page: int | None = None) -> list[str]:
+    """Extract one or all text layers with the renderer's already installed decoder."""
+    from pypdfium2 import PdfiumError
+
+    with _PDFIUM_LOCK, _open_pdf(source) as pdf:
+        pages = [page - 1] if page is not None else range(len(pdf))
+        texts = []
+        for index in pages:
+            try:
+                with closing(pdf[index]) as pdf_page, closing(pdf_page.get_textpage()) as text_page:
+                    texts.append(text_page.get_text_bounded())
+            except PdfiumError:
+                if page is not None:
+                    raise
+                # Some truncated PDFs still have readable pages. Preserve their original page numbers.
+                texts.append("")
+        return texts
+
+
+def pdf_page_count(source: Path) -> int:
+    with _PDFIUM_LOCK, _open_pdf(source) as pdf:
+        return len(pdf)
 
 
 def _png_chunk(kind: bytes, data: bytes | bytearray) -> bytes:
@@ -122,13 +146,19 @@ class PdfVisionService:
         self.snapshots_dir = Path(data_dir) / "snapshots"
 
     def get_meta(self, doc_id: str) -> dict[str, Any]:
+        from pypdfium2 import PdfiumError
+
         document, source_path = resolve_pdf_source(self.grounding, doc_id)
         with _PDFIUM_LOCK, _open_pdf(source_path) as pdf:
             pages = []
-            for index in range(len(pdf)):
-                width, height = pdf.get_page_size(index)
+            page_count = len(pdf)
+            for index in range(page_count):
+                try:
+                    width, height = pdf.get_page_size(index)
+                except PdfiumError:
+                    continue  # A missing page cannot make every other page unviewable.
                 pages.append({"page": index + 1, "width": width, "height": height})
-        return {"doc_id": doc_id, "title": document.title, "page_count": len(pages), "pages": pages}
+        return {"doc_id": doc_id, "title": document.title, "page_count": page_count, "pages": pages}
 
     def render_page(self, doc_id: str, page: int, dpi: int = 150) -> Path:
         return self._render(doc_id, page, dpi, bounds=None)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import multiprocessing
 import os
 import sys
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from pathlib import Path
 
 
@@ -14,7 +15,7 @@ def main() -> None:
 
         raise SystemExit(run_workspace_helper(sys.argv[1:]))
 
-    # HarnessSettings reads .env from this directory, not from the bundle or launch folder.
+    # Keep relative application data under the workbench, not the bundle or launch folder.
     local_app_data = Path(os.getenv("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
     work_dir = local_app_data / "LearnHarness-Classic"
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -30,29 +31,43 @@ def main() -> None:
 
     # Values explicitly saved in this workbench must win over inherited shell defaults on restart.
     from dotenv import dotenv_values
-    for name in dotenv_values(work_dir / ".env", interpolate=False):
+    from src.harness.providers.registry import default_dotenv_path
+
+    data_dir = Path(os.environ["LH_DATA_DIR"]).resolve()
+    for name in dotenv_values(default_dotenv_path(data_dir), interpolate=False):
         if name.startswith(("LLM_", "MINIMAX_", "ANTHROPIC_")) or name == "LH_ANTHROPIC_MAX_TOKENS":
             os.environ.pop(name, None)
 
     args = sys.argv[1:]
     if args and args != ["--legacy-tk"]:
+        if sys.stdout is None:
+            raise RuntimeError("请使用控制台版 LearnHarness-Classic.exe 运行命令行命令。")
         from src.harness.cli import app
 
         app()
         return
 
-    from src.harness.runtime import LearningHarnessRuntime
+    with ExitStack() as streams:
+        if sys.stdout is None or sys.stderr is None:
+            # Uvicorn's default formatter checks isatty(), including on desktop startup.
+            sink = streams.enter_context(open(os.devnull, "w", encoding="utf-8"))
+            if sys.stdout is None:
+                streams.enter_context(redirect_stdout(sink))
+            if sys.stderr is None:
+                streams.enter_context(redirect_stderr(sink))
 
-    runtime = LearningHarnessRuntime()
-    if args == ["--legacy-tk"]:
-        from src.harness.course_workspace import CourseWorkspace
-        from src.harness.desktop import run_desktop
+        from src.harness.runtime import LearningHarnessRuntime
 
-        run_desktop(CourseWorkspace(runtime))
-    else:
-        from src.harness.webview_desktop import run_webview_desktop
+        runtime = LearningHarnessRuntime()
+        if args == ["--legacy-tk"]:
+            from src.harness.course_workspace import CourseWorkspace
+            from src.harness.desktop import run_desktop
 
-        run_webview_desktop(runtime)
+            run_desktop(CourseWorkspace(runtime))
+        else:
+            from src.harness.webview_desktop import run_webview_desktop
+
+            run_webview_desktop(runtime)
 
 
 if __name__ == "__main__":

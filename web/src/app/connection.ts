@@ -1,6 +1,6 @@
 import type {
-  AssessmentJob, AssessmentReport, Catalog, ClassroomEvent, ControlMode, CoursePlan, GroundingUpload, HomeworkPack,
-  IntakeDecision, IntakeView, LearnerBlueprint, LiveSession, LiveView, PracticePreference, PracticeProblem, Scenario, SideChatExchange,
+  AssessmentJob, AssessmentProgress, Catalog, ClassroomEvent, ControlMode, CoursePlan, GroundingUpload, HomeworkPack,
+  IntakeConfirmation, IntakeDecision, IntakeView, LearnerBlueprint, LiveSession, LiveView, PracticePreference, PracticeProblem, Scenario, SideChatExchange,
   SideChatInput, TargetDepth, TtsInput,
 } from './protocol'
 
@@ -54,6 +54,8 @@ export const startIntake = () =>
 export const getIntake = (id: string, signal?: AbortSignal) => request<IntakeView>(intakePath(id), {signal})
 export const sendIntakeMessage = (id: string, message: string) =>
   request<{view:IntakeView;decision:IntakeDecision}>(intakePath(id) + '/messages', post({message}))
+export const confirmIntake = (id: string, confirmation: IntakeConfirmation) =>
+  request<IntakeView>(intakePath(id) + '/confirm', post(confirmation))
 export const prepareIntake = (id: string, persona_id: string, scene_id: string, signal?: AbortSignal) =>
   request<{session_id:string;session:LiveSession;blueprint:LearnerBlueprint}>(intakePath(id) + '/prepare', {...post({persona_id, scene_id}), signal})
 
@@ -71,7 +73,7 @@ export function uploadGrounding(file: File, target: {course_id:string} | {sessio
   return request<GroundingUpload>('/api/grounding/upload', {method:'POST', body:form})
 }
 
-export type PracticeInput = {source_session_id?:string;topic?:string;learner_id?:string;persona_id?:string}
+export type PracticeInput = {source_session_id?:string;topic?:string;concept_id?:string;learner_id?:string;persona_id?:string}
 export const createPractice = (input: PracticeInput) =>
   request<{session:LiveSession;blueprint:LearnerBlueprint;problem:PracticeProblem}>('/api/sessions/practice', post(input))
 export const nextLesson = (id: string) =>
@@ -84,7 +86,7 @@ export const updateMode = (id: string, control_mode: ControlMode) =>
 export const abortTurn = (id: string) =>
   request<{session_id:string;aborted:boolean}>(sessionPath(id) + '/abort', post())
 export const listReports = (id: string, signal?: AbortSignal) =>
-  request<{reports:AssessmentReport[]}>(sessionPath(id) + '/reports', {signal})
+  request<AssessmentProgress>(sessionPath(id) + '/reports', {signal})
 export const assessSession = (id: string, wait = true) =>
   request<{assessment_job:AssessmentJob;memory_job:AssessmentJob}>(sessionPath(id) + '/assess?wait=' + wait, post())
 export const createSideChat = (id: string, input: SideChatInput) =>
@@ -125,6 +127,32 @@ export const patchLearnerProfile = async (id: string, patch: Partial<LearnerProf
   (await request<{profile:LearnerProfilePreferences}>(learnerMemoryPath(id) + '/profile',
     {method:'PATCH', body:JSON.stringify(patch)})).profile
 
+export type KnowledgeLevel = 'heard_of' | 'basic' | 'working' | 'advanced'
+export type SelfReportedDomain = {domain:string; level:KnowledgeLevel; note:string}
+export type OnboardingAnswers = {
+  display_name:string; background:string; learning_goals:string[]; interests:string[]
+  personality_tags:string[]; personality_note:string; teaching_styles:string[]; teaching_note:string
+  habit_tags:string[]; habit_note:string; friction_points:string[]; knowledge:SelfReportedDomain[]
+  target_depth:TargetDepth; pace_preference:'gentle'|'balanced'|'fast'
+  preferred_control_mode:ControlMode; practice_preference:PracticePreference
+}
+export type OnboardingStatus = 'pending' | 'completed' | 'skipped'
+export type OnboardingProfile = Partial<LearnerProfilePreferences> & {
+  learning_goals?:string[]; interests?:string[]; personality_notes?:string; teaching_style_preferences?:string[]
+  learning_habits?:string[]; friction_points?:string[]; self_reported_knowledge?:SelfReportedDomain[]
+}
+const onboardingPath = (id: string) => '/api/learners/' + encodeURIComponent(id) + '/onboarding'
+export const getOnboarding = (id: string, signal?: AbortSignal) =>
+  request<{status:OnboardingStatus; profile:OnboardingProfile}>(onboardingPath(id), {signal})
+export const submitOnboarding = (id: string, answers: Partial<OnboardingAnswers>) =>
+  request<{status:OnboardingStatus; profile:OnboardingProfile}>(onboardingPath(id), post(answers))
+export const skipOnboarding = (id: string) =>
+  request<{status:OnboardingStatus}>(onboardingPath(id) + '/skip', post())
+export type ResetScope = 'memory' | 'all'
+export const resetLearnerData = (id: string, scope: ResetScope) =>
+  request<{scope:ResetScope; deleted_dirs:string[]}>(
+    '/api/learners/' + encodeURIComponent(id) + '/reset-data', post({scope, confirm:true}))
+
 /** A fetch stream can be cancelled on course switch. Reconnect from the last accepted sequence. */
 export async function readSSE(route:string, signal:AbortSignal, accept:(event:ClassroomEvent)=>void, opened?:()=>void) {
   const res=await fetch(route,{signal,headers:{Accept:'text/event-stream'}})
@@ -132,17 +160,32 @@ export async function readSSE(route:string, signal:AbortSignal, accept:(event:Cl
   opened?.()
   const reader=res.body.pipeThrough(new TextDecoderStream()).getReader()
   let buffer=''
+  function dispatch(frame:string) {
+    const data=frame.split(/\r?\n/).filter(line=>line.startsWith('data:'))
+      .map(line=>line.slice(5).replace(/^ /, '')).join('\n')
+    if (!data.trim()) return
+    let event:ClassroomEvent
+    try {
+      event=JSON.parse(data)
+    } catch {
+      console.warn('Skipped malformed classroom SSE frame.')
+      return
+    }
+    accept(event)
+  }
   try {
     while(true) {
       const {done,value}=await reader.read()
-      if(done) break
+      if(done) {
+        if(buffer.trim()) dispatch(buffer)
+        break
+      }
       buffer+=value
       let separator:RegExpMatchArray|null
       while((separator=buffer.match(/\r?\n\r?\n/))) {
         const frame=buffer.slice(0,separator.index)
         buffer=buffer.slice(separator.index!+separator[0].length)
-        const data=frame.split(/\r?\n/).filter(l=>l.startsWith('data:')).map(l=>l.slice(5).trimStart()).join('\n')
-        if(data) accept(JSON.parse(data))
+        dispatch(frame)
       }
     }
   }finally { reader.releaseLock() }

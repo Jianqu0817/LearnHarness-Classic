@@ -11,8 +11,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from ..agents.intake import IntakeDecision, IntakeDecisionError
 from ..grounding.document_store import GroundingDocument
-from .models.course_intake import CourseIntake
+from .models.course_intake import CourseIntake, IntakeConfirmation
 from .models.session import SessionState
 from .models.ui_events import UIEvent
 from .output_filter import sanitize_user_text
@@ -143,14 +144,28 @@ class CourseWorkspace:
                     "doc_id": doc.doc_id, "title": doc.title, "chunk_count": len(doc.chunks),
                 })
                 if doc.source_url:
-                    kind = "学术或官方来源" if doc.tier == "tier2" else "网页参考"
-                    if doc.source_kind == "zhihu":
-                        kind = doc.zhihu_attribution
+                    kind = "学术来源" if doc.source_kind in {"arxiv", "openalex"} else "网页参考"
                     references.append(f"· {doc.title}（{kind}，{doc.published_at or '发布日期未知'}）\n{doc.source_url}")
         if references:
             offset = len(draft.history) if draft else 0
             messages.insert(offset, {"role": "system", "content": "课程参考资料\n" + "\n".join(references)})
         decision = (draft.decision if draft else None) or {}
+        previous = (draft.previous_decision if draft else None) or {}
+        recovery = None
+        if draft and not session and draft.can_confirm_manually and course_id not in self._busy:
+            last_input = draft.history[-1]["content"]
+            previous_goal = sanitize_user_text(previous.get("goal", "")).strip() if previous.get("ready") else ""
+            first_title = attached_materials[0]["title"] if attached_materials else ""
+            profile = self.store.get_full_learner_state(self.learner_id, create_if_missing=False).profile
+            recovery = {
+                "reason": draft.recovery_reason or "unanswered",
+                "topic": sanitize_user_text(previous.get("topic") or first_title or draft.title)[:120],
+                "goal": "" if previous_goal else last_input[:600],
+                "latest_message": last_input[:600],
+                "previous_goal": previous_goal,
+                "scenario": previous.get("scenario") or ("paper" if first_title.lower().endswith(".pdf") else "general"),
+                "target_depth": previous.get("target_depth") or profile.target_depth,
+            }
         return {
             "id": course_id, "title": sanitize_user_text(title), "phase": phase, "updated_at": updated.isoformat(),
             "messages": messages, "materials": [item["title"] for item in attached_materials],
@@ -158,11 +173,14 @@ class CourseWorkspace:
             "stages": stages, "stage_index": stage_index, "classroom_started": bool(session and session.turn_count),
             "source_doc_ids": doc_ids, "attached_materials": attached_materials,
             "decision": {
+                "scenario": decision.get("scenario") or previous.get("scenario"),
+                "target_depth": decision.get("target_depth") or previous.get("target_depth"),
                 "ready": decision.get("ready", False),
                 "needs_web_research": decision.get("needs_web_research", False),
                 "goal": sanitize_user_text(decision.get("goal", "")),
                 "level": sanitize_user_text(decision.get("level", "")),
             },
+            "recovery": recovery,
         }
 
     def _classroom_history(self, course_id: str) -> list[dict[str, str]]:
@@ -195,20 +213,63 @@ class CourseWorkspace:
                 return
             assert draft is not None
             # A revised goal must invalidate the previous approval before asking the model.
+            draft.previous_decision = draft.decision or draft.previous_decision
             draft.decision = None
             if not any(message["role"] == "user" for message in draft.history):
                 draft.title = " ".join(text.split())[:40]
             if draft.history[-1] != {"role": "user", "content": text}:
                 draft.history.append({"role": "user", "content": text})
             self.store.save_intake(draft)
-            decision = await self.runtime.interview_course(
-                learner_id=self.learner_id, history=draft.history, source_doc_ids=draft.source_doc_ids,
-                topic_hint=draft.title, course_id=course_id,
-            )
+            try:
+                decision = await self.runtime.interview_course(
+                    learner_id=self.learner_id, history=draft.history, source_doc_ids=draft.source_doc_ids,
+                    topic_hint=draft.title, course_id=course_id, previous_brief=draft.previous_decision,
+                )
+            except IntakeDecisionError as exc:
+                draft.recovery_reason = exc.reason
+                self.store.save_intake(draft)
+                raise
             draft.decision = decision.model_dump(mode="json")
+            draft.previous_decision = None
+            draft.recovery_reason = None
             if decision.topic.strip():
                 draft.title = decision.topic.strip()
             draft.history.append({"role": "assistant", "content": sanitize_user_text(decision.reply)})
+            self.store.save_intake(draft)
+
+    def confirm_intake(self, course_id: str, confirmation: IntakeConfirmation) -> None:
+        """Accept explicit learner choices on the same draft, without another model call."""
+        with self._editing(course_id):
+            draft, session = self._load(course_id)
+            if session or draft is None or not draft.can_confirm_manually or draft.updated_at != confirmation.updated_at:
+                raise CourseStateError("开课草稿已更新，请查看最新内容后再确认。")
+
+            titles = []
+            for doc_id in draft.source_doc_ids:
+                document = self.runtime.grounding.get_document(doc_id)
+                if document is None:
+                    raise CourseStateError("有一份已添加的资料无法读取，请先核对资料。")
+                titles.append(document.title)
+            materials = "使用已添加的资料：" + "、".join(titles) if titles else "无指定材料，使用通用示例"
+            level = (
+                "从必要背景和一个简单例子开始，课中再确认起点"
+                if confirmation.starting_point == "background"
+                else "学习者自述已有相关基础；从实际用法开始，遇到不熟悉的概念再补"
+            )
+            reply = "已按你确认的目标和起点保存，可以开始备课。"
+            decision = IntakeDecision(
+                ready=True, reply=reply, topic=confirmation.topic, goal=confirmation.goal,
+                goal_evidence=confirmation.goal, materials=materials, level=level,
+                scenario=confirmation.scenario, target_depth=confirmation.target_depth, needs_web_research=False,
+            )
+            draft.title = decision.topic
+            draft.decision = decision.model_dump(mode="json")
+            draft.previous_decision = None
+            draft.recovery_reason = None
+            draft.history.extend([
+                {"role": "user", "content": f"确认学习目标：{decision.goal}"},
+                {"role": "assistant", "content": reply},
+            ])
             self.store.save_intake(draft)
 
     async def _teach(self, course_id: str, text: str, on_delta: Callable[[str], None] | None) -> None:
@@ -229,21 +290,28 @@ class CourseWorkspace:
             await events.aclose()
 
     def attach(
-        self, course_id: str, file_path: str | Path, *, title: str | None = None,
+        self, course_id: str, file_path: str | Path, *, title: str | None = None, managed: bool = False,
     ) -> GroundingDocument:
         def ingest() -> GroundingDocument:
             path = Path(file_path)
             if path.suffix.casefold() not in (".txt", ".md", ".pdf"):
                 raise ValueError("请选择 PDF、Markdown 或 TXT 材料。")
-            return self.runtime.grounding.ingest_file(path, title=title, require_text=True)
+            return self.runtime.grounding.ingest_file(path, title=title, require_text=True, managed=managed)
 
         return self.attach_material(course_id, ingest)
 
     def attach_material(self, course_id: str, ingest: Callable[[], GroundingDocument]) -> GroundingDocument:
-        """Resolve and lock the course before importing either a file or an online excerpt."""
-        with self._editing(course_id):
-            draft, session = self._load(course_id)
+        with self.material_target(course_id) as bind:
             doc = ingest()
+            bind(doc)
+            return doc
+
+    @contextmanager
+    def material_target(self, course_id: str) -> Iterator[Callable[[GroundingDocument], None]]:
+        """Resolve and lock the course before storing material."""
+        def bind(doc: GroundingDocument) -> None:
+            # A running lesson may have advanced while the PDF was being parsed.
+            draft, session = self._load(course_id)
             if session:
                 if doc.doc_id not in session.source_doc_ids:
                     session.source_doc_ids.append(doc.doc_id)
@@ -254,14 +322,16 @@ class CourseWorkspace:
                 assert draft is not None
                 if doc.doc_id not in draft.source_doc_ids:
                     draft.source_doc_ids.append(doc.doc_id)
-                elif doc.source_kind == "zhihu":
-                    return doc  # A retried import must not invalidate an already approved draft.
                 if draft.ready:
                     draft.history.append({"role": "assistant", "content":
                         f"已添加《{doc.title}》。想重点看哪一部分，还是按刚才的目标来？"})
+                draft.previous_decision = draft.decision or draft.previous_decision
                 draft.decision = None
                 self.store.save_intake(draft)
-            return doc
+
+        with self._editing(course_id):
+            self._load(course_id)
+            yield bind
 
     async def prepare(self, course_id: str, *, persona_id: str = DEFAULT_PERSONA, scene_id: str = DEFAULT_SCENE) -> str:
         with self._editing(course_id):

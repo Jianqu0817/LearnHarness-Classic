@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import re
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, Annotated, Any, Iterator
+from typing import TYPE_CHECKING, Annotated, Any, AsyncIterator, Iterator
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, StrictFloat
 
@@ -35,7 +35,13 @@ def _pdf_request() -> Iterator[None]:
 
 
 def create_pdf_router(rt: LearningHarnessRuntime) -> APIRouter:
-    router = APIRouter(prefix="/api/grounding")
+    async def keep_data_until_response() -> AsyncIterator[None]:
+        # A worker can finish rendering after a reset unless the request owns
+        # the data until both disk writes and the response have finished.
+        with rt.local_data_operation():
+            yield
+
+    router = APIRouter(prefix="/api/grounding", dependencies=[Depends(keep_data_until_response)])
     service = PdfVisionService(rt.grounding, rt.data_dir)
 
     @router.get("/{doc_id}/pdf/meta")

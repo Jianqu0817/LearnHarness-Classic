@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useState } from "react";
+import { BoardFigureZoom } from "./BoardFigureZoom";
 export { MarkdownText as BoardMarkdown } from "../components/MarkdownText";
 
 const svgNamespace = "http://www.w3.org/2000/svg";
@@ -16,7 +17,7 @@ const localUrl = /^url\(\s*["']?#([\w.:-]+)["']?\s*\)$/;
 const simpleId = /^[\w.:-]+$/;
 const svgPaintStyles = new Set(["fill", "stroke", "stroke-width", "opacity", "fill-opacity", "stroke-opacity", "stroke-dasharray", "font-size", "font-weight"]);
 
-export function sanitizeBoardSvg(source: string, prefix: string, fromMermaid = false): { markup: string; labels: string[] } | null {
+export function sanitizeBoardSvg(source: string, prefix: string, fromMermaid = false, includeBoardIds = true): { markup: string; labels: string[] } | null {
   if (/<!\s*(doctype|entity)/i.test(source)) return null;
   const parsed = new DOMParser().parseFromString(source, "image/svg+xml");
   const root = parsed.documentElement;
@@ -54,7 +55,7 @@ export function sanitizeBoardSvg(source: string, prefix: string, fromMermaid = f
     if (simpleId.test(id)) safe.id = `${prefix}-${id}`;
     const mermaidNodeId = /(?:^|-)flowchart-(.+)-\d+$/.exec(id)?.[1];
     const target = node.getAttribute("data-board-id") || (fromMermaid ? mermaidNodeId : id);
-    if (target && simpleId.test(target) && node !== root) safe.setAttribute("data-board-id", target);
+    if (includeBoardIds && target && simpleId.test(target) && node !== root) safe.setAttribute("data-board-id", target);
 
     for (const child of node.childNodes) {
       if (child.nodeType === Node.TEXT_NODE && child.textContent) {
@@ -92,7 +93,11 @@ export function safeMermaidSource(source: string): boolean {
 export function BoardSvg({ source, alt }: { source: string; alt: string }) {
   const id = useId().replace(/[^\w-]/g, "");
   const svg = useMemo(() => sanitizeBoardSvg(source, `svg-${id}`), [source, id]);
-  return svg ? <div className="blackboard__svg blackboard__provided-svg" role="img" aria-label={alt} dangerouslySetInnerHTML={{ __html: svg.markup }} />
+  const figure = (markup: string) => <div className="blackboard__svg blackboard__provided-svg" role="img" aria-label={alt}
+    dangerouslySetInnerHTML={{__html:markup}}/>;
+  return svg ? <BoardFigureZoom label={alt} renderPreview={() => figure(sanitizeBoardSvg(source, `zoom-svg-${id}`, false, false)!.markup)}>
+    {figure(svg.markup)}
+  </BoardFigureZoom>
     : <p className="blackboard__figure-error">这张 SVG 图暂时无法显示。</p>;
 }
 
@@ -113,7 +118,7 @@ function loadMermaid() {
   return mermaidInstance;
 }
 
-type DiagramResult = { source: string; markup: string | null };
+type DiagramResult = { source: string; markup: string; renderedSvg: string } | { source: string; markup: null };
 export function BoardMermaid({ source, alt }: { source: string; alt: string }) {
   const id = useId().replace(/[^\w-]/g, "");
   const supported = safeMermaidSource(source);
@@ -129,7 +134,10 @@ export function BoardMermaid({ source, alt }: { source: string; alt: string }) {
       .then(async mermaid => {
         if (obsolete) return;
         const { svg } = await mermaid.render(`mermaid-${id}`, source, host);
-        if (!obsolete) setResult({ source, markup: sanitizeBoardSvg(svg, `diagram-${id}`, true)?.markup ?? null });
+        if (!obsolete) {
+          const sanitized = sanitizeBoardSvg(svg, `diagram-${id}`, true);
+          setResult(sanitized ? {source, markup:sanitized.markup, renderedSvg:svg} : {source, markup:null});
+        }
       })
       .catch(() => { if (!obsolete) setResult({ source, markup: null }); })
       .finally(() => host.remove());
@@ -139,5 +147,10 @@ export function BoardMermaid({ source, alt }: { source: string; alt: string }) {
     return <p className="blackboard__figure-error">这个流程图暂时无法显示。</p>;
   }
   if (result?.source !== source) return <p className="blackboard__figure-pending" role="status">正在绘制流程图…</p>;
-  return <div className="blackboard__svg blackboard__mermaid" role="img" aria-label={alt} dangerouslySetInnerHTML={{ __html: result.markup! }} />;
+  const figure = (markup: string) => <div className="blackboard__svg blackboard__mermaid" role="img" aria-label={alt}
+    dangerouslySetInnerHTML={{__html:markup}}/>;
+  return result.markup && <BoardFigureZoom label={alt}
+    renderPreview={() => figure(sanitizeBoardSvg(result.renderedSvg, `zoom-diagram-${id}`, true, false)!.markup)}>
+    {figure(result.markup)}
+  </BoardFigureZoom>;
 }

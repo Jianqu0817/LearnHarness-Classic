@@ -1,15 +1,19 @@
 import {useEffect, useLayoutEffect, useRef, useState, type FormEvent} from 'react'
-import {BookOpen, ClipboardList, History, MessageSquareText, Send, X} from 'lucide-react'
-import {readSSE, request, type SourceDoc} from '../../app/connection'
-import type {Source} from '../../app/protocol'
-import {SourceReader} from '../../app/SourceReader'
+import {BookOpen, ClipboardList, History, Map, MessageSquareText, Send, X} from 'lucide-react'
+import {assessSession, listReports, readSSE, request, type SourceDoc} from '../../app/connection'
+import type {AssessmentProgress, ControlMode, LiveView, Section, Source} from '../../app/protocol'
+import {useClassroomStore} from '../../app/classroomStore'
+import {SourceReader, type SourceReading} from '../../app/SourceReader'
 import type {PdfRegionQuestion} from './PdfVisionPane'
 import {Transcript} from './Transcript'
 import {MarkdownText} from '../MarkdownText'
 import {submitTextarea} from '../../app/shortcuts'
 import {icapLabels} from '../../app/classroomLabels'
+import {isModePreferenceMessage, isSocraticPreferenceMessage} from './StudioView'
+import {TeachingRoadmapPanel} from './TeachingRoadmapPanel'
 
 const tabs = [
+  {id:'roadmap', label:'路线', icon:Map},
   {id:'source', label:'原文', icon:BookOpen},
   {id:'log', label:'对话', icon:History},
   {id:'side', label:'追问', icon:MessageSquareText},
@@ -17,21 +21,14 @@ const tabs = [
 ] as const
 export type DrawerTab = typeof tabs[number]['id']
 
-type RegionReference = {region: PdfRegionQuestion; pageText: string}
+export type RegionReference = {region: PdfRegionQuestion; pageText: string}
 
 type Exchange = {exchange_id:string; question:string; answer:string; selected_quote?:string}
-type Report = {
-  report_id: string; summary: string; tone_score: number; structure_score: number
-  overall_solo_level: number; dominant_icap_mode: string; pseudo_effective_flag: boolean
-  directive?: {action:string; trigger_condition:string; acceptance_check:string}
-  friction_points?: {symptom:string; evidence_quote:string}[]
-}
-type AssessmentJob = {status: string; error?: string}
 const sessionPath = (sessionId: string) => '/api/sessions/' + encodeURIComponent(sessionId)
 const errorText = (error: unknown) => error instanceof Error ? error.message : '请求失败'
 
 
-function SideQuestion({sessionId, isDemo, quote, regionReference, onClearQuote}: {
+export function SideQuestion({sessionId, isDemo, quote, regionReference, onClearQuote}: {
   sessionId?: string; isDemo: boolean; quote: string; regionReference?: RegionReference; onClearQuote: () => void
 }) {
   const [question, setQuestion] = useState('')
@@ -100,14 +97,14 @@ function SideQuestion({sessionId, isDemo, quote, regionReference, onClearQuote}:
   </section>
 }
 
-function Assessment({sessionId, isDemo}: {sessionId?: string; isDemo: boolean}) {
-  const [reports, setReports] = useState<Report[]>([])
+function Assessment({sessionId, isDemo, canGenerate}: {sessionId?: string; isDemo: boolean; canGenerate: boolean}) {
+  const [progress, setProgress] = useState<AssessmentProgress>()
   const [busy, setBusy] = useState(!!sessionId)
   const [error, setError] = useState('')
   const [debug, setDebug] = useState(false)
   const [entries, setEntries] = useState<{seq:number; type:string}[]>([])
   const loadReports = (id: string, signal?: AbortSignal) =>
-    request<{reports:Report[]}>(sessionPath(id) + '/reports', {signal}).then(result => setReports(result.reports))
+    listReports(id, signal).then(result => {if (!signal?.aborted) setProgress(result)})
 
   useEffect(() => {
     if (!sessionId) return
@@ -132,16 +129,20 @@ function Assessment({sessionId, isDemo}: {sessionId?: string; isDemo: boolean}) 
     setBusy(true)
     setError('')
     try {
-      const jobs = await request<{assessment_job:AssessmentJob}>(sessionPath(sessionId) + '/assess?wait=true', {method:'POST'})
-      if (jobs.assessment_job.status !== 'completed') throw Error(jobs.assessment_job.error || '评估未完成。')
+      await assessSession(sessionId)
       await loadReports(sessionId)
     } catch (err) { setError(errorText(err)) } finally { setBusy(false) }
   }
 
   if (!sessionId) return <p className="empty">{isDemo ? '示范课不写入学习记录。正式课堂结束后可生成独立评估。' : '上完一节课后，在这里查看独立评估。'}</p>
+  const reports = progress?.reports ?? []
+  const assessment = progress?.assessment_job
+  const memory = progress?.memory_job
   return <section className="drawer-stack">
-    <button className="button" onClick={() => void assess()} disabled={busy}><ClipboardList/>{busy ? '正在读取或生成…' : '生成课后评估'}</button>
+    {canGenerate && <button className="button" onClick={() => void assess()} disabled={busy}><ClipboardList/>{busy ? '正在读取或生成…' : '生成课后评估'}</button>}
     {error && <p className="form-error" role="alert">{error}</p>}
+    {canGenerate && assessment?.error && <p className="form-error">独立评估：{assessment.error}</p>}
+    {canGenerate && memory && <p>学习记忆：{memory.status === 'completed' ? '提炼完成' : memory.error ?? '处理中'}</p>}
     {!busy && !reports.length && <p className="empty">本节课暂无评估报告。</p>}
     {reports.map(report => <article className="report-card" key={report.report_id}>
       <h3>独立评估</h3>
@@ -149,14 +150,16 @@ function Assessment({sessionId, isDemo}: {sessionId?: string; isDemo: boolean}) 
         <span className="badge" title="SOLO 理解层级（1–5）">理解深度 {report.overall_solo_level} / 5</span>
         <span className="badge" title="ICAP 学习投入方式">参与方式 · {icapLabels[report.dominant_icap_mode]}</span>
       </div>
-      <small>教学结构 {report.structure_score}/5 · 语气 {report.tone_score}/5</small>
-      {report.pseudo_effective_flag && <p className="form-error">报告提示：交流顺畅，但教学结构需要调整。</p>}
-      {report.summary && <div className="classroom-rich-text"><MarkdownText source={report.summary}/></div>}
-      {report.friction_points?.map((point, index) => <div key={index}>
-        <b>{point.symptom}</b><blockquote>{point.evidence_quote}</blockquote>
-      </div>)}
-      {report.directive && <div><b>下一课调整</b><p>{report.directive.action}</p>
-        <p>{report.directive.trigger_condition}</p><p>{report.directive.acceptance_check}</p></div>}
+      <details><summary>评估原文与教研诊断</summary>
+        <small>教学结构 {report.structure_score}/5 · 语气 {report.tone_score}/5</small>
+        {report.pseudo_effective_flag && <p className="form-error">交流顺畅，但教学结构需要调整。</p>}
+        {report.summary && <div className="classroom-rich-text"><MarkdownText source={report.summary}/></div>}
+        {report.friction_points?.map((point, index) => <div key={index}>
+          <b>{point.symptom}</b>{point.evidence_quote && <blockquote>{point.evidence_quote}</blockquote>}
+        </div>)}
+        {report.directive && <div><b>下一课调整</b><p>{report.directive.action}</p>
+          <p>{report.directive.trigger_condition}</p><p>{report.directive.acceptance_check}</p></div>}
+      </details>
     </article>)}
     <label className="debug-toggle"><input type="checkbox" checked={debug} onChange={event => {
       setEntries([]); setDebug(event.target.checked)
@@ -168,12 +171,20 @@ function Assessment({sessionId, isDemo}: {sessionId?: string; isDemo: boolean}) 
   </section>
 }
 
-export function RightDrawer({tab, onTab, onClose, teacher, isDemo, sessionId, docs, current, sources, quote, onQuote}: {
+export function RightDrawer({tab, onTab, onClose, teacher, isDemo, sessionId, docs, current, sources, quote, onQuote,
+    snapshot, section, mode, onOpenMemory, sourceReading}: {
   tab: DrawerTab; onTab: (tab: DrawerTab) => void; onClose: () => void
   teacher: string; isDemo: boolean; sessionId?: string; docs: SourceDoc[]
   current: Source | null; sources: Source[]; quote: string; onQuote: (quote: string) => void
+  snapshot?: LiveView | null; section?: Section | null; mode?: ControlMode; onOpenMemory: () => void
+  sourceReading: SourceReading
 }) {
-  const title = {source:'原文资料', log:'完整对话', side:'侧边追问', report:'课后评估'}[tab]
+  const title = {roadmap:'教学路线', source:'原文资料', log:'完整对话', side:'侧边追问', report:'课后评估'}[tab]
+  const lastPreference = useClassroomStore(state => tab === 'roadmap' ? state.log.findLast(
+    message => message.role === 'user' && isModePreferenceMessage(message.content),
+  )?.content : undefined)
+  const controlMode = mode ?? snapshot?.session.control_mode
+  const displayedMode = controlMode === 'hybrid' && isSocraticPreferenceMessage(lastPreference) ? 'socratic' : controlMode
   const panel = useRef<HTMLElement>(null)
   const content = useRef<HTMLDivElement>(null)
   const transcript = useRef<HTMLDivElement>(null)
@@ -192,6 +203,7 @@ export function RightDrawer({tab, onTab, onClose, teacher, isDemo, sessionId, do
   useLayoutEffect(() => {
     const scroller = content.current
     const entries = transcript.current
+    if (tab === 'roadmap' && scroller) scroller.scrollTop = 0
     if (tab !== 'log' || !scroller || !entries) return
     let following = true
     const follow = () => { if (following) scroller.scrollTop = scroller.scrollHeight }
@@ -215,23 +227,26 @@ export function RightDrawer({tab, onTab, onClose, teacher, isDemo, sessionId, do
       {tabs.map(({id, label, icon:Icon}) => <button key={id} className="button" aria-pressed={tab === id}
         onClick={() => onTab(id)}><Icon/>{label}</button>)}
     </nav>
-    <div className="drawer-content" ref={content}>
+    <div className="drawer-content" data-tab={tab} ref={content}>
       <h3 className="drawer-section-title">{title}</h3>
-      <div hidden={tab !== 'source'}>
-        <SourceReader key={sessionId ?? ''} current={current} sources={sources} docs={docs} visible={tab === 'source'}
+      {tab === 'roadmap' && <TeachingRoadmapPanel snapshot={snapshot} section={section} mode={displayedMode}
+        isDemo={isDemo} onOpenMemory={onOpenMemory}/>}
+      {tab === 'source' && <div>
+        <SourceReader key={sessionId ?? ''} current={current} sources={sources} docs={docs} reading={sourceReading}
           onAsk={text => { setQuote(text); onTab('side') }}
           onAskRegion={(region, pageText) => {
             setReference({region, pageText, sessionId})
             onQuote(region.quoteLabel)
             onTab('side')
           }}/>
-      </div>
+      </div>}
       {tab === 'log' && <div ref={transcript}><Transcript teacher={teacher} isDemo={isDemo}/></div>}
       <div hidden={tab !== 'side'}>
         <SideQuestion key={(sessionId ?? '') + isDemo} sessionId={sessionId} isDemo={isDemo} quote={quote}
           regionReference={regionReference} onClearQuote={() => setQuote('')}/>
       </div>
-      {tab === 'report' && <Assessment key={sessionId} sessionId={sessionId} isDemo={isDemo}/>}
+      {tab === 'report' && <Assessment key={sessionId} sessionId={sessionId} isDemo={isDemo}
+        canGenerate={snapshot?.session.kind === 'practice'}/>}
     </div>
   </aside>
 }

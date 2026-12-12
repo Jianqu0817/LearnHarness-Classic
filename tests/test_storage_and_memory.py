@@ -259,16 +259,40 @@ def test_practice_review_outcomes_are_distinguished_from_stored_evidence(tmp_pat
 
 def test_a_later_failure_does_not_make_an_old_success_a_new_review(tmp_path: Path) -> None:
     store = SQLiteStore(tmp_path / "reviews.db")
-    store.apply_gated_mastery_update("learner", _performance_update(), session_id="lesson", turn_id="answer")
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    store.apply_gated_mastery_update("learner", _performance_update(), session_id="lesson", turn_id="answer", now=now)
     store.apply_gated_mastery_update(
         "learner", _performance_update(misconception_detected="Reverses row and column"),
-        session_id="lesson", turn_id="later_failure",
+        session_id="lesson", turn_id="later_failure", now=now + timedelta(hours=1),
     )
     _, repeated = SQLiteStore(store.db_path).apply_gated_mastery_update(
         "learner", _performance_update(evidence_type="teach_back"), session_id="lesson", turn_id="answer",
+        evidence_at=now, now=now + timedelta(hours=2),
     )
     assert (repeated.interval_days, repeated.review_count) == (1, 0)
-    assert SQLiteStore(store.db_path).get_full_learner_state("learner").knowledge_states["matrix"] == repeated
+    learner = SQLiteStore(store.db_path).get_full_learner_state("learner")
+    assert learner.knowledge_states["matrix"] == repeated
+    assert not learner.misconceptions[0].resolved
+
+
+@pytest.mark.parametrize("op", ["merge", "supersede"])
+def test_automation_cannot_replace_a_user_corrected_insight(tmp_path: Path, op: str) -> None:
+    store = SQLiteStore(tmp_path / "memory.db")
+    original = store.add_user_insight(
+        "learner", category="preference", summary="The learner invented the examples −3 and 3.",
+        evidence_quote="I used −3 and 3 to check the result.", source_session_id="R02",
+    )
+    corrected = store.update_user_insight(
+        "learner", original.insight_id, summary="−3 and 3 were the teacher's examples; I checked them.", pinned=True,
+    )
+    assert corrected is not None and corrected.user_edited
+    inserted = store.apply_consolidated_insight(
+        "learner", op=op, insight_id=original.insight_id, category="preference",
+        summary="Invents example problems and evaluates solutions.",
+        evidence_quote="Here is my own pixel shop problem.", confidence=0.9, source_session_id="R03",
+    )
+    assert not inserted
+    assert SQLiteStore(store.db_path).list_user_insights("learner", include_deleted=True) == [corrected]
 
 
 def test_review_outcome_migration_preserves_existing_memory(tmp_path: Path) -> None:

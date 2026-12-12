@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
-import { BrainCircuit, BookCheck, GitFork, Layers3, List, Pencil, Pin, PinOff, Trash2, UserRound } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ArrowRight, BrainCircuit, BookCheck, Compass, GitFork, Layers3, List, Pencil, Pin, PinOff, Trash2, UserRound } from 'lucide-react'
 import { KnowledgeGraphCanvas } from './KnowledgeGraphCanvas'
 import { submitTextarea } from '../app/shortcuts'
 import { deleteInsight, demoMemory, formatReviewDate, getMemory, insightLabels, masteryLabels, updateInsight } from './memory'
-import type { Insight, LearnerMemory } from './memory'
+import type { Insight, KnowledgeConcept, LearnerMemory } from './memory'
 import './dashboard.css'
 
 const layers = [
@@ -14,31 +14,265 @@ const layers = [
 ] as const
 
 type Layer = typeof layers[number]['id']
+type Profile = LearnerMemory['profile']
 const depthLabels = { overview: '了解', apply: '能应用', mastery: '深入掌握' }
-const modeLabels = { guided: '老师引导', self_directed: '自主探索', hybrid: '混合' }
+const modeLabels = { guided: '老师引导', hybrid: '混合', self_directed: '自主探索' }
 const paceLabels = { gentle: '舒缓', balanced: '适中', fast: '快速' }
+const knowledgeLevels = {
+  heard_of: { label: '听说过', value: 1 },
+  basic: { label: '入门', value: 2 },
+  working: { label: '能独立使用', value: 3 },
+  advanced: { label: '熟练', value: 4 },
+}
+const soloLevels = [1, 2, 3, 4, 5] as const
 
-function ProfileView({ profile }: { profile: LearnerMemory['profile'] }) {
+function LearningAxis({ label, current, stops }: { label: string; current: string; stops: Record<string, string> }) {
   return (
-    <>
-      <p className="study-muted">背景、认知风格与沟通偏好会在新建其他学科课程时自动延续，可随时编辑。</p>
-      <dl className="study-meta-grid">
-        <div><dt>称呼</dt><dd>{profile.display_name}</dd></div>
-        <div><dt>目标深度</dt><dd>{depthLabels[profile.target_depth]}</dd></div>
-        <div><dt>学习方式</dt><dd>{modeLabels[profile.preferred_control_mode]}</dd></div>
-        <div><dt>学习节奏</dt><dd>{paceLabels[profile.pace_preference]}</dd></div>
-      </dl>
-      <div className="study-profile-notes">
-        <h3>学习背景</h3>
-        <p>{profile.background || '尚未记录学习背景。'}</p>
-        <h3>学习目标</h3>
-        {profile.learning_goals.length
-          ? <ul>{profile.learning_goals.map((goal, index) => <li key={index}>{goal}</li>)}</ul>
-          : <p>尚未记录学习目标。</p>}
-        {profile.cognitive_style_summary && <><h3>学习风格</h3><p>{profile.cognitive_style_summary}</p></>}
-        {profile.style_notes.length > 0 && <ul>{profile.style_notes.map((note, index) => <li key={index}>{note}</li>)}</ul>}
+    <div className="portrait-axis">
+      <span>{label}</span>
+      <ol aria-label={label}>{Object.entries(stops).map(([key, value]) => (
+        <li key={key} aria-current={key === current ? 'true' : undefined}>{value}</li>
+      ))}</ol>
+    </div>
+  )
+}
+
+function SoloDistribution({ concepts }: { concepts: KnowledgeConcept[] }) {
+  const levels = soloLevels.map(level => ({ level, count: concepts.filter(item => item.solo_level === level).length }))
+  const total = levels.reduce((count, item) => count + item.count, 0)
+  return (
+    <div className="portrait-solo">
+      <h4>SOLO 理解分布 <small>{total} 个知识点</small></h4>
+      {total > 0 ? (
+        <>
+          <div className="portrait-solo-bar" aria-hidden="true">
+            {levels.filter(({ count }) => count > 0).map(({ level, count }) => (
+              <span key={level} data-solo={level} style={{ flexGrow: count }} />
+            ))}
+          </div>
+          <ul className="portrait-solo-legend" aria-label="SOLO 各级知识点数">
+            {levels.map(({ level, count }) => <li key={level} data-solo={level}><span>L{level}</span><strong>{count}</strong></li>)}
+          </ul>
+        </>
+      ) : <p className="portrait-empty">有课堂评估后，这里会显示各理解层级的知识点。</p>}
+    </div>
+  )
+}
+
+function isRelatedDomain(domain: string, concept: KnowledgeConcept) {
+  const normalize = (text: string) => text.normalize('NFKC').toLowerCase().match(/[a-z0-9]+|[\p{Script=Han}]+/gu)?.join(' ') ?? ''
+  const query = normalize(domain)
+  return !!query && [concept.concept_name, concept.concept_id].some(value => {
+    const candidate = normalize(value)
+    if (!candidate) return false
+    if (candidate === query) return true
+    const [shorter, longer] = query.length <= candidate.length ? [query, candidate] : [candidate, query]
+    // Keep word boundaries for Latin names; Chinese compound names have no word separators.
+    return shorter.length >= 3 && (/^\p{Script=Han}+$/u.test(shorter)
+      ? longer.includes(shorter)
+      : ` ${longer} `.includes(` ${shorter} `))
+  })
+}
+
+function VerificationTracks({ reported, verified }: {
+  reported: NonNullable<Profile['self_reported_knowledge']>
+  verified: { concept: KnowledgeConcept; quote: string }[]
+}) {
+  return (
+    <section className="portrait-card portrait-wide portrait-verification" aria-labelledby="portrait-verification-title">
+      <div>
+        <h3 id="portrait-verification-title">自述基础与课堂实证</h3>
+        <p className="study-muted">自述来自问卷，用于热身和举例。只有课堂真实作答的证据，才能把知识点标为「已掌握」。</p>
       </div>
-    </>
+      <div className="portrait-grid">
+        <section className="portrait-track" data-source="reported" aria-labelledby="portrait-reported-title">
+          <header><h4 id="portrait-reported-title">自述已有知识</h4><span className="study-tag">自述 · 未经课堂验证</span></header>
+          {!reported.length ? <p className="study-muted">你可以在问卷中补充已有基础。</p> : (
+            <ul className="portrait-track-list">{reported.map(({ domain, level, note }, index) => {
+              const { label, value } = knowledgeLevels[level]
+              return (
+                <li key={index}>
+                  <div className="portrait-item-heading"><strong>{domain}</strong></div>
+                  <div className="portrait-proficiency">
+                    <div className="portrait-proficiency-bar" aria-hidden="true">
+                      {[1, 2, 3, 4].map(segment => <span key={segment} data-filled={segment <= value} />)}
+                    </div>
+                    <span>{label} {value}/4</span>
+                  </div>
+                  {note && <p className="study-muted">{note}</p>}
+                  {verified.some(({ concept }) => isRelatedDomain(domain, concept)) && <span className="study-tag portrait-checked">已进入课堂核验</span>}
+                </li>
+              )
+            })}</ul>
+          )}
+        </section>
+        <section className="portrait-track" data-source="verified" aria-labelledby="portrait-verified-title">
+          <header><h4 id="portrait-verified-title">课堂实证掌握</h4><span className="study-tag portrait-checked">课堂表现</span></header>
+          {!verified.length ? <p className="study-muted">完成课堂作答后，这里会显示知识点的理解状态和依据。</p> : (
+            <ul className="portrait-track-list">{verified.map(({ concept, quote }) => (
+              <li key={concept.concept_id}>
+                <div className="portrait-item-heading"><strong>{concept.concept_name}</strong></div>
+                <div className="portrait-tags">
+                  <span className="study-tag" data-status={concept.status}>{masteryLabels[concept.status]}</span>
+                  {concept.solo_level && <span className="study-tag">SOLO L{concept.solo_level}</span>}
+                </div>
+                <p className="study-muted">{concept.next_review_at
+                  ? <>下次复习：<time dateTime={concept.next_review_at}>{formatReviewDate(concept.next_review_at)}</time></>
+                  : '尚未安排复习'}</p>
+                <details className="study-detail portrait-evidence">
+                  <summary>最近课堂作答</summary>
+                  <blockquote>{quote}</blockquote>
+                </details>
+              </li>
+            ))}</ul>
+          )}
+        </section>
+      </div>
+    </section>
+  )
+}
+
+function ProfileView({ memory, isDemo, onEditProfile, onOpenLayer }: {
+  memory: LearnerMemory
+  isDemo: boolean
+  onEditProfile?: () => void
+  onOpenLayer: (layer: Layer) => void
+}) {
+  const profile = memory.profile
+  const { user_insights: insights, evidence_records: evidence } = memory
+  const concepts = Object.values(memory.knowledge_states)
+  const classroomQuotes = new Map(evidence.filter(item => item.is_classroom_evidence)
+    .map(item => [item.evidence_id, item.evidence_quote]))
+  const verified = concepts.flatMap(concept => {
+    if (concept.status === 'unseen') return []
+    const evidenceId = concept.evidence_ids.findLast(id => classroomQuotes.has(id))
+    const quote = evidenceId ? classroomQuotes.get(evidenceId) : undefined
+    return quote ? [{ concept, quote }] : []
+  }).sort(({ concept: first }, { concept: second }) => Number(second.status === 'mastered') - Number(first.status === 'mastered'))
+  const misconceptions = memory.misconceptions.filter(item => !item.resolved)
+  const frictionInsights = insights.filter(item => item.category === 'friction_trigger')
+  const traits = [
+    { label: '偏好教法', values: profile.teaching_style_preferences },
+    { label: '类比素材', values: profile.interests, note: '老师举例时优先从这里找类比。' },
+    { label: '学习习惯', values: profile.learning_habits },
+    { label: '学习目标', values: profile.learning_goals },
+    { label: '自述性格', values: profile.personality_notes ? [profile.personality_notes] : [] },
+  ]
+  const kpis: { label: string; count: number; target: Layer; tone?: string }[] = [
+    { label: '已掌握', count: concepts.filter(item => item.status === 'mastered').length, target: 'knowledge', tone: 'success' },
+    { label: '初步理解', count: concepts.filter(item => item.status === 'tentative').length, target: 'knowledge' },
+    { label: '待解误区', count: misconceptions.length, target: 'knowledge', tone: 'warning' },
+    { label: '实证记录', count: classroomQuotes.size, target: 'knowledge' },
+    { label: '学习洞察', count: insights.length, target: 'insights' },
+  ]
+  const pinned = insights.find(item => item.pinned)
+  const mappings = [
+    { label: '目标深度', value: depthLabels[profile.target_depth], decision: '用来设定课程目标与验收深度。' },
+    { label: '兴趣', value: profile.interests?.[0], decision: '用于挑选课堂例子和类比。' },
+    { label: '置顶洞察', value: pinned?.summary, decision: '优先带入后续课程，作为老师调整教法的参考。' },
+    { label: '待解误区', value: misconceptions[0]?.description, decision: '在相关课程里优先复核。' },
+    { label: '偏好教法', value: profile.teaching_style_preferences?.[0], decision: '作为设计示例、引导与练习的参考。' },
+    { label: '课堂主导', value: modeLabels[profile.preferred_control_mode], decision: '用来设定默认的课堂参与方式。' },
+    { label: '学习节奏', value: paceLabels[profile.pace_preference], decision: '作为安排讲解和练习节奏的参考。' },
+  ].filter(item => item.value).slice(0, 5)
+
+  return (
+    <div className="portrait-grid portrait">
+      <section className="portrait-card portrait-identity" aria-labelledby="portrait-name">
+        <header className="portrait-identity-header">
+          <span className="portrait-avatar" aria-hidden="true">{Array.from(profile.display_name.trim())[0] || '学'}</span>
+          <div className="portrait-identity-copy">
+            <h3 id="portrait-name">{profile.display_name || '学习者'}</h3>
+            <span className="study-tag" data-status={profile.onboarding_completed_at ? 'mastered' : undefined}>
+              {profile.onboarding_completed_at ? '问卷已完成' : '问卷待完善'}
+            </span>
+          </div>
+          {onEditProfile && (
+            <button className="study-btn portrait-edit" type="button" onClick={onEditProfile} disabled={isDemo}
+              title={isDemo ? '示范数据不可重填' : undefined}>
+              <Pencil aria-hidden="true" />{profile.onboarding_completed_at ? '重填问卷' : '更新画像'}
+            </button>
+          )}
+          {!onEditProfile && isDemo && <span className="study-tag">示范问卷</span>}
+        </header>
+        <p className="portrait-background">{profile.background || '还没有学习背景，可以在个人问卷里补充。'}</p>
+        <div className="portrait-kpis" role="group" aria-label="学习记录统计">
+          {kpis.map(({ label, count, target, tone }) => (
+            <button type="button" key={label} onClick={() => onOpenLayer(target)} data-tone={tone}>
+              <strong>{count}</strong><span>{label}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+      <section className="portrait-card" aria-labelledby="portrait-coordinates-title">
+        <h3 id="portrait-coordinates-title"><Compass aria-hidden="true" />学习坐标</h3>
+        <div className="portrait-axes">
+          <LearningAxis label="目标深度" current={profile.target_depth} stops={depthLabels} />
+          <LearningAxis label="课堂主导" current={profile.preferred_control_mode} stops={modeLabels} />
+          <LearningAxis label="学习节奏" current={profile.pace_preference} stops={paceLabels} />
+        </div>
+        <SoloDistribution concepts={verified.map(({ concept }) => concept)} />
+      </section>
+      <section className="portrait-card" aria-labelledby="portrait-cooperation-title">
+        <h3 id="portrait-cooperation-title">AI 如何与你配合</h3>
+        {(profile.cognitive_style_summary || profile.style_notes.length > 0) && (
+          <div className="portrait-style">
+            <span className="study-tag">AI 归纳</span>
+            {profile.cognitive_style_summary && <p>{profile.cognitive_style_summary}</p>}
+            {profile.style_notes.length > 0 && <ul>{profile.style_notes.map((note, index) => <li key={index}>{note}</li>)}</ul>}
+          </div>
+        )}
+        {traits.some(({ values }) => values?.length) ? (
+          <dl className="portrait-traits">{traits.filter(({ values }) => values?.length).map(({ label, values, note }) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd><div className="portrait-tags">{values?.map((value, index) => <span className="study-tag" key={index}>{value}</span>)}</div>
+                {note && <p className="study-muted">{note}</p>}
+              </dd>
+            </div>
+          ))}</dl>
+        ) : <p className="study-muted">填写问卷或体验课堂后，这里会显示协作偏好。</p>}
+      </section>
+      <section className="portrait-card" aria-labelledby="portrait-risks-title">
+        <h3 id="portrait-risks-title">风险与易卡点雷达</h3>
+        {(profile.friction_points?.length || frictionInsights.length) ? (
+          <ul className="portrait-risk-list">
+            {profile.friction_points?.map((point, index) => <li key={index}><span className="study-tag">自述</span>{point}</li>)}
+            {frictionInsights.map(item => <li key={item.insight_id}><span className="study-tag portrait-observation">
+              {item.source_session_id === null ? '学习洞察' : '课堂观察'}
+            </span>{item.summary}</li>)}
+          </ul>
+        ) : <p className="study-muted">暂无问卷自述或课堂观察到的卡点。</p>}
+        <div className="portrait-misconceptions">
+          <h4>待解误区 <small>{misconceptions.length} 条</small></h4>
+          {misconceptions.length > 0 ? (
+            <ul>{misconceptions.slice(0, 3).map(item => (
+              <li key={item.misconception_id}>
+                <button className="study-btn portrait-link" type="button" onClick={() => onOpenLayer('knowledge')}>
+                  {item.description}<ArrowRight aria-hidden="true" />
+                </button>
+              </li>
+            ))}</ul>
+          ) : <p className="study-muted">暂无尚未修正的误区。</p>}
+        </div>
+      </section>
+      <VerificationTracks reported={profile.self_reported_knowledge ?? []} verified={verified} />
+      <section className="portrait-card portrait-wide" aria-labelledby="portrait-mapping-title">
+        <header className="portrait-section-heading">
+          <div><h3 id="portrait-mapping-title">画像 → 教学决策</h3><p className="study-muted">这些信息会怎样影响备课和课堂引导。</p></div>
+          <button className="study-btn portrait-link" type="button" onClick={() => onOpenLayer('insights')}>
+            管理学习洞察<ArrowRight aria-hidden="true" />
+          </button>
+        </header>
+        <ul className="portrait-mappings">{mappings.map(({ label, value, decision }) => (
+          <li key={label}>
+            <div><span className="portrait-mapping-label">{label}</span><strong>{value}</strong></div>
+            <ArrowRight className="portrait-mapping-arrow" aria-hidden="true" />
+            <p>{decision}</p>
+          </li>
+        ))}</ul>
+      </section>
+    </div>
   )
 }
 
@@ -47,11 +281,14 @@ function KnowledgeView({ memory }: { memory: LearnerMemory }) {
   if (!concepts.length && !memory.misconceptions.length) {
     return <p className="study-empty">还没有知识记录。课堂作答获得核验后，掌握度和原始证据会出现在这里。</p>
   }
-  const records = new Map(memory.evidence_records.map(record => [record.evidence_id, record.evidence_quote]))
+  const records = new Map(memory.evidence_records.map(record => [record.evidence_id, record]))
   return (
     <ul className="study-list">
       {concepts.map(concept => {
-        const quotes = concept.evidence_ids.map(id => records.get(id)).filter(Boolean)
+        const entries = concept.evidence_ids.flatMap(id => records.get(id) ?? [])
+        const quotes = entries.filter(record => record.is_classroom_evidence).map(record => record.evidence_quote)
+        const selfReports = entries.filter(record => record.evidence_type === 'self_report' &&
+          record.evidence_quote && record.evidence_quote !== '(no verbatim quote)').map(record => record.evidence_quote)
         return (
           <li className="study-row" key={concept.concept_id}>
             <div className="study-row-header">
@@ -61,8 +298,14 @@ function KnowledgeView({ memory }: { memory: LearnerMemory }) {
             {concept.next_review_at && <p className="study-muted">下次复习：<time dateTime={concept.next_review_at}>{formatReviewDate(concept.next_review_at)}</time></p>}
             {quotes.length > 0 && (
               <details className="study-detail">
-                <summary>学习证据 · {quotes.length} 条</summary>
+                <summary>课堂实证 · {quotes.length} 条</summary>
                 {quotes.map((quote, index) => <blockquote key={index}>{quote}</blockquote>)}
+              </details>
+            )}
+            {selfReports.length > 0 && (
+              <details className="study-detail">
+                <summary>课堂自述 · 未经核验</summary>
+                {selfReports.map((quote, index) => <blockquote key={index}>{quote}</blockquote>)}
               </details>
             )}
           </li>
@@ -74,7 +317,7 @@ function KnowledgeView({ memory }: { memory: LearnerMemory }) {
             <h3>{item.description}</h3>
             <span className="study-tag">{item.resolved ? '误区已修正' : '误区待修正'}</span>
           </div>
-          <blockquote>{item.evidence_quote}</blockquote>
+          {!!item.evidence_quote.trim() && <blockquote>{item.evidence_quote}</blockquote>}
         </li>
       ))}
     </ul>
@@ -252,15 +495,19 @@ function InsightView({ insights, learnerId, isDemo, onUpdate }: {
   )
 }
 
-export function MemoryCenter({ learnerId, isDemo, onOpenSession }: {
+export function MemoryCenter({ learnerId, isDemo, onOpenSession, onEditProfile, profileVersion = 0 }: {
   learnerId: string
   isDemo: boolean
   onOpenSession?: (sessionId: string) => void
+  onEditProfile?: () => void
+  profileVersion?: number
 }) {
   const [layer, setLayer] = useState<Layer>('profile')
   const [memory, setMemory] = useState<LearnerMemory | null>(isDemo ? demoMemory : null)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
+  const layerHeading = useRef<HTMLHeadingElement>(null)
+  const focusLayer = useRef(false)
   useEffect(() => {
     if (isDemo) {
       setMemory(demoMemory)
@@ -276,7 +523,19 @@ export function MemoryCenter({ learnerId, isDemo, onOpenSession }: {
       if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : '请求失败')
     })
     return () => controller.abort()
-  }, [learnerId, isDemo, attempt])
+  }, [learnerId, isDemo, attempt, profileVersion])
+
+  useEffect(() => {
+    if (focusLayer.current) {
+      focusLayer.current = false
+      layerHeading.current?.focus()
+    }
+  }, [layer])
+
+  function openLayerFromProfile(nextLayer: Layer) {
+    focusLayer.current = true
+    setLayer(nextLayer)
+  }
 
   const active = layers.find(item => item.id === layer)!
   return (
@@ -301,10 +560,10 @@ export function MemoryCenter({ learnerId, isDemo, onOpenSession }: {
               </button>
             ))}
           </div>
-          <section className="study-panel" id="memory-layer" aria-labelledby="memory-layer-title">
-            <header className="study-panel-header"><h2 id="memory-layer-title">{active.title}</h2></header>
+          <section className="study-panel" data-layer={layer} id="memory-layer" aria-labelledby="memory-layer-title">
+            <header className="study-panel-header"><h2 id="memory-layer-title" ref={layerHeading} tabIndex={-1}>{active.title}</h2></header>
             <div className="study-panel-content">
-              {layer === 'profile' && <ProfileView profile={memory.profile} />}
+              {layer === 'profile' && <ProfileView memory={memory} isDemo={isDemo} onEditProfile={onEditProfile} onOpenLayer={openLayerFromProfile} />}
               {layer === 'knowledge' && <KnowledgeView memory={memory} />}
               {layer === 'graph' && <GraphView graph={memory.proposition_graph} onOpenSession={onOpenSession} />}
               {layer === 'insights' && <InsightView insights={memory.user_insights} key={learnerId} learnerId={learnerId} isDemo={isDemo} onUpdate={next => {
