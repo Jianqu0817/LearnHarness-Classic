@@ -3,6 +3,7 @@ import {BookOpen, ClipboardCheck, FileText, Maximize2, MessageSquareText, Minimi
 import type {SourceDoc} from '../../app/connection'
 import type {LogEntry, Source} from '../../app/protocol'
 import {SelectionAskButton, SourceReader, type SourceReading} from '../../app/SourceReader'
+import {SelectionPill} from '../../theme/MotionShell'
 import {BlackboardStage} from '../../whiteboard/BlackboardStage'
 import {BoardReadingContext} from '../../whiteboard/MarkdownDocBlock'
 import type {BoardState} from '../../whiteboard/boardState'
@@ -126,6 +127,7 @@ export function StageReadingDesk({id, tab, open, focused, width, resizable, titl
           type="button" role="tab" aria-label={label} aria-selected={tab === tabId}
           tabIndex={tab === tabId ? 0 : -1} aria-controls={`${tabsId}-${tabId}`} title={label}
           onClick={() => onSelectTab(tabId)} onKeyDown={event => changeTab(event,index)}>
+          {tab === tabId && <SelectionPill layoutId="stage-desk-tab"/>}
           <Icon aria-hidden="true"/><span>{short}</span>
           {tabId === 'handout' && notes.length > 0 && <small aria-label={`${notes.length} 篇`}>{notes.length}</small>}
           {tabId !== tab && (tabId === attention || tabId === 'exercise' || (tabId === 'side' && quote)) &&

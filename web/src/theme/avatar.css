@@ -14,6 +14,16 @@
   pointer-events: none;
 }
 
+[data-welcome-scene="clean_white"] .galgame-stage__cast:has([data-persona="zhipu_xiaoz"])::before,
+.vn-stage[data-scene="clean_white"] .vn-stage__cast:has([data-persona="zhipu_xiaoz"])::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(ellipse 48% 56% at 56% 48%, var(--orb-1), transparent);
+}
+
 .lesson-avatar__layers {
   display: grid;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
@@ -53,7 +63,7 @@
   transform-origin: 50% 100%;
   filter: brightness(var(--avatar-light)) saturate(var(--avatar-color))
     drop-shadow(var(--shadow-avatar));
-  transition: transform 360ms cubic-bezier(.2, .7, .3, 1), filter 480ms ease;
+  transition: transform 360ms cubic-bezier(.2, .7, .3, 1);
 }
 
 .lesson-avatar__image--current { animation: lesson-avatar-enter 180ms ease both; }

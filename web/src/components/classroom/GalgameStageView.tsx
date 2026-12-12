@@ -196,6 +196,7 @@ export function GalgameStageView({
   </section>
 
   return <section ref={stage} aria-labelledby={titleId} className="galgame-stage vn-stage"
+    data-scene={sceneId} data-scene-tone={sceneId === 'study_warm' ? 'evening' : 'daylight'}
     data-setting={background ? 'illustrated' : 'clean'} data-cast={!!personaId} data-presentation={presentation}
     data-palette={palette} data-camera={camera} data-solo={solo} data-board-expanded={desk.focused}
     style={{'--vn-user-width':`${width ?? defaultWidth}%`} as CSSProperties}>

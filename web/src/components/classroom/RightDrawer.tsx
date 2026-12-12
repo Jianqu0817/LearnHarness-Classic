@@ -1,4 +1,6 @@
 import {useEffect, useLayoutEffect, useRef, useState, type FormEvent} from 'react'
+import {m} from 'motion/react'
+import {SelectionPill} from '../../theme/MotionShell'
 import {BookOpen, ClipboardList, History, Map, MessageSquareText, Send, X} from 'lucide-react'
 import {assessSession, listReports, readSSE, request, type SourceDoc} from '../../app/connection'
 import type {AssessmentProgress, ControlMode, LiveView, Section, Source} from '../../app/protocol'
@@ -220,12 +222,16 @@ export function RightDrawer({tab, onTab, onClose, teacher, isDemo, sessionId, do
     }
   }, [tab, sessionId, isDemo])
 
-  return <aside ref={panel} tabIndex={-1} className="right-drawer" id="classroom-drawer" aria-label="课堂抽屉">
+  return <m.aside initial={{x:22, opacity:0}} animate={{x:0, opacity:1}}
+    ref={panel} tabIndex={-1} className="right-drawer" id="classroom-drawer" aria-label="课堂抽屉">
     <header className="drawer-header"><h2>课堂资料</h2>
       <button className="icon-btn" aria-label="关闭课堂抽屉" title="关闭" onClick={onClose}><X/></button></header>
     <nav className="drawer-tabs" aria-label="课堂资料标签">
       {tabs.map(({id, label, icon:Icon}) => <button key={id} className="button" aria-pressed={tab === id}
-        onClick={() => onTab(id)}><Icon/>{label}</button>)}
+        onClick={() => onTab(id)}>
+        {tab === id && <SelectionPill layoutId="drawer-tab-pill"/>}
+        <Icon/>{label}
+      </button>)}
     </nav>
     <div className="drawer-content" data-tab={tab} ref={content}>
       <h3 className="drawer-section-title">{title}</h3>
@@ -248,5 +254,5 @@ export function RightDrawer({tab, onTab, onClose, teacher, isDemo, sessionId, do
       {tab === 'report' && <Assessment key={sessionId} sessionId={sessionId} isDemo={isDemo}
         canGenerate={snapshot?.session.kind === 'practice'}/>}
     </div>
-  </aside>
+  </m.aside>
 }

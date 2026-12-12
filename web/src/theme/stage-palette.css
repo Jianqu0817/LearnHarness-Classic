@@ -1,75 +1,123 @@
-[data-palette="classic"] {
-  --glass-tone: #162036; --glass-end: #1f2b42; --glass-key: #f9e1b5;
-  --sky-light: #a2bdee; --sky-low: #a7dcd9;
-  --sheet: #faf9f5; --sheet-night: #181c23;
-  --pen: #244fb8; --pen-night: #a3c2ff;
+:root, [data-palette="classic"] {
+  --accent-day: #3268DA;
+  --accent-night: #78AEFF;
+  --accent-ink-day: #2352B8;
+  --accent-ink-night: #A6C8FF;
+  --mist-day: rgb(96 165 250 / 13%);
+  --mist-night: rgb(59 130 246 / 16%);
+  --haze-day: rgb(125 211 252 / 10%);
+  --haze-night: rgb(56 189 248 / 9%);
+  --paper-day: #FCFBF9;
+  --paper-night: #161D29;
 }
 [data-palette="jade"] {
-  --glass-tone: #073833; --glass-end: #17564f; --glass-key: #bcf4d6;
-  --sky-light: #65cab7; --sky-low: #c5da8e;
-  --sheet: #f4fbf6; --sheet-night: #102723;
-  --pen: #086b59; --pen-night: #8ce6c6;
+  --accent-day: #0E847A;
+  --accent-night: #58DEC9;
+  --accent-ink-day: #0A6A62;
+  --accent-ink-night: #8CEAD9;
+  --mist-day: rgb(45 212 191 / 12%);
+  --mist-night: rgb(20 184 166 / 16%);
+  --haze-day: rgb(167 243 208 / 11%);
+  --haze-night: rgb(52 211 153 / 9%);
+  --paper-day: #F9FCFA;
+  --paper-night: #122220;
 }
 [data-palette="amber"] {
-  --glass-tone: #45291d; --glass-end: #71412a; --glass-key: #ffdc98;
-  --sky-light: #f6b56c; --sky-low: #e8a79c;
-  --sheet: #fff7e7; --sheet-night: #2b211c;
-  --pen: #924515; --pen-night: #ffbf78;
+  --accent-day: #BD6414;
+  --accent-night: #FBBF72;
+  --accent-ink-day: #964B0C;
+  --accent-ink-night: #FFD49B;
+  --mist-day: rgb(251 191 36 / 12%);
+  --mist-night: rgb(217 119 6 / 15%);
+  --haze-day: rgb(253 186 116 / 11%);
+  --haze-night: rgb(251 146 60 / 9%);
+  --paper-day: #FDFAF5;
+  --paper-night: #211B16;
 }
 [data-palette="iris"] {
-  --glass-tone: #30244f; --glass-end: #4d4079; --glass-key: #ddd2ff;
-  --sky-light: #b79afa; --sky-low: #92cceb;
-  --sheet: #f9f7ff; --sheet-night: #211e32;
-  --pen: #6341af; --pen-night: #ccb6ff;
+  --accent-day: #6B4CC9;
+  --accent-night: #BAA2FF;
+  --accent-ink-day: #5235AC;
+  --accent-ink-night: #D1C1FF;
+  --mist-day: rgb(167 139 250 / 13%);
+  --mist-night: rgb(124 58 237 / 17%);
+  --haze-day: rgb(147 197 253 / 10%);
+  --haze-night: rgb(139 92 246 / 10%);
+  --paper-day: #FBFAFE;
+  --paper-night: #1B1929;
 }
 [data-palette="rose"] {
-  --glass-tone: #4c2035; --glass-end: #733850; --glass-key: #ffd3da;
-  --sky-light: #f99eb6; --sky-low: #ffca8d;
-  --sheet: #fff6f6; --sheet-night: #301d26;
-  --pen: #a43657; --pen-night: #ffafc2;
+  --accent-day: #C03F72;
+  --accent-night: #FA9DC2;
+  --accent-ink-day: #9B2D59;
+  --accent-ink-night: #FFBBD5;
+  --mist-day: rgb(244 114 182 / 12%);
+  --mist-night: rgb(219 39 119 / 15%);
+  --haze-day: rgb(253 186 116 / 10%);
+  --haze-night: rgb(244 114 182 / 9%);
+  --paper-day: #FDF9FA;
+  --paper-night: #241820;
 }
 
-.vn-stage[data-palette] {
-  --desk-paper-bg: var(--sheet);
-  --color-accent-ink: var(--pen);
-  --desk-paper-subtle: color-mix(in srgb, var(--desk-paper-bg), var(--glass-tone) 6%);
+/* Resolve the palette at the root, not on individual swatches. A standalone
+   stage can still supply its own palette without overriding a live preview. */
+:root, [data-theme], :root:not([data-palette]) .vn-stage[data-palette] {
+  --color-accent: var(--accent-day);
+  --color-accent-ink: var(--accent-ink-day);
+  --orb-1: var(--mist-day);
+  --orb-2: var(--haze-day);
+  --desk-tint: var(--paper-day);
+  --desk-paper-bg: var(--desk-tint);
+  --color-accent-hover: color-mix(in srgb, var(--color-accent) 58%, var(--color-accent-ink));
+  --color-accent-soft: color-mix(in srgb, var(--color-accent) 10%, transparent);
+  --color-accent-softer: color-mix(in srgb, var(--color-accent) 5%, transparent);
+  --color-accent-ring: color-mix(in srgb, var(--color-accent) 22%, transparent);
 }
-[data-theme="dark"] .vn-stage[data-palette] {
-  --desk-paper-bg: var(--sheet-night);
-  --desk-paper-subtle: color-mix(in srgb, var(--sheet-night), var(--glass-key) 7%);
-  --color-accent-ink: var(--pen-night);
+[data-theme="dark"], :root[data-theme="dark"]:not([data-palette]) .vn-stage[data-palette] {
+  --color-accent: var(--accent-night);
+  --color-accent-ink: var(--accent-ink-night);
+  --orb-1: var(--mist-night);
+  --orb-2: var(--haze-night);
+  --desk-tint: var(--paper-night);
+  --color-accent-soft: color-mix(in srgb, var(--color-accent) 15%, transparent);
+  --color-accent-softer: color-mix(in srgb, var(--color-accent) 8%, transparent);
+  --color-accent-ring: color-mix(in srgb, var(--color-accent) 28%, transparent);
 }
-.vn-stage:not([data-palette="classic"]) {
-  --color-accent: var(--color-accent-ink);
-  --color-accent-soft: color-mix(in srgb, var(--color-accent) 11%, transparent);
-  --color-focus: var(--color-accent);
-  --button-fill: var(--color-accent);
-}
+
 .stage-palettes { display: flex; align-items: center; gap: 5px; }
 .stage-palettes button {
   display: inline-flex; justify-content: center; align-items: center; gap: 6px;
-  min-height: 32px; padding: 3px 8px; border-radius: 9px;
+  min-height: 32px; padding: 3px 8px; border-radius: var(--radius-pill);
   font: 600 var(--text-ui-sm) var(--font-ui); color: inherit; white-space: nowrap;
+  transition: transform var(--dur-fast) var(--ease-out-expo);
 }
 .stage-palettes i {
-  display: grid; place-items: center; width: 22px; height: 22px;
-  background: linear-gradient(135deg, var(--glass-end) 55%, var(--glass-key) 55%);
-  color: white; border-radius: 50%; box-shadow: 0 0 0 1px rgb(128 128 128 / 34%);
+  display: grid; place-items: center; flex: none; width: 22px; height: 22px;
+  border-radius: 50%;
+  background:
+    radial-gradient(ellipse 65% 50% at 34% 18%, rgb(255 255 255 / 60%), transparent 70%),
+    linear-gradient(145deg, var(--accent-night), var(--accent-day) 56%, var(--accent-ink-day));
+  color: white; box-shadow: inset 0 1px 1px rgb(255 255 255 / 60%), 0 2px 5px var(--color-border-strong);
+  transition: transform var(--dur-base) var(--ease-out-expo);
 }
 .stage-palettes i svg { width: 14px; height: 14px; stroke-width: 3; }
-.stage-palettes [aria-pressed="true"] i { background: var(--glass-end); box-shadow: 0 0 0 2px var(--glass-key); }
-.vn-hud .stage-palettes button:is(:hover,[aria-pressed="true"]) { background: var(--vn-glass-highlight); }
+.stage-palettes button:hover i { transform: translateY(-1px); }
+.stage-palettes [aria-pressed="true"] i {
+  box-shadow: 0 0 0 2px var(--color-surface), 0 0 0 3.5px var(--color-accent);
+}
+.vn-hud .stage-palettes button:is(:hover,[aria-pressed="true"]) { background: var(--vn-glass-hover); }
 .study-settings-group .stage-palettes { flex-wrap: wrap; gap: 7px; }
 .study-settings-group .stage-palettes button {
-  flex: 1; min-height: 43px; border: 1px solid var(--color-border);
-  background: var(--color-surface);
+  flex: 1; gap: 9px; min-height: 43px; border: 1px solid transparent;
+  color: var(--color-ink-soft); background: var(--glass-surface);
 }
-.study-settings-group .stage-palettes button:is(:hover,[aria-pressed="true"]) {
-  background: var(--glass-tone); color: var(--glass-key);
+.study-settings-group .stage-palettes button:hover { background: var(--color-surface-elevated); }
+.study-settings-group .stage-palettes button[aria-pressed="true"] {
+  background: var(--color-accent-soft); color: var(--color-accent-ink); border-color: var(--color-accent-ring);
 }
 @container classroom (max-width: 800px) {
   .vn-hud .stage-palettes { gap: 1px; }
-  .vn-hud .stage-palettes button { padding: 3px; }
+  .vn-hud .stage-palettes button { padding: 3px 5px; }
   .vn-hud .stage-palettes button:not([aria-pressed="true"]) span { display: none; }
 }
 @container classroom (max-width: 500px) {
