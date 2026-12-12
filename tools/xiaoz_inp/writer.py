@@ -124,5 +124,3 @@ class Puppet:
                 Image.fromarray(pixels).save(data, format="PNG")
                 encoded = data.getvalue()
                 f.write(u32(len(encoded)) + b"\0" + encoded)
-
-

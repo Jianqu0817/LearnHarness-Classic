@@ -4,7 +4,11 @@
 
 ---
 
-Classic 保留原版课堂工作台、普通资料上传与检索，不接入知乎 API 或 CLI。Windows 用户可从 [Releases](https://github.com/Jianqu0817/LearnHarness-Classic/releases) 下载单文件程序和离线预览启动器。桌面版默认使用独立的课程库。
+Classic 支持连续对话工作台与沉浸课堂。课件居中、小Z在右侧陪读，底部对话区可以展开。点右上角的调色板切换五套配色。上传论文后可以在原文中翻页、框选追问，也可以并读多篇材料。Classic 不接入知乎 API 或 CLI。
+
+Windows x64 用户可从 [Releases](https://github.com/Jianqu0817/LearnHarness-Classic/releases) 下载单文件程序，双击启动。如需离线试用，把同一版本的 `Start-Offline-Preview.cmd` 和 EXE 放在一起，双击启动器。升级前请退出旧版；正式课库保存在 `%LOCALAPPDATA%\LearnHarness-Classic`，离线预览使用独立目录。
+
+小Z的动态模型、渲染代码和角色素材使用不同条款，见 [LangCore 与 Nemuri 说明](web/public/assets/langcore-notices/README.md) 和 [Inochi2D 运行时说明](web/public/assets/inochi2d/README.md)。
 
 ## 从这里试用和接手
 

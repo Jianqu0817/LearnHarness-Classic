@@ -75,6 +75,8 @@ npm --prefix web run build
 py -3.12 tools\build_glm_flash.py
 ```
 
+发布用的通用版支持命令行和离线预览启动器。只需无控制台的图形界面时，可改用 `py -3.12 tools\build_glm_flash.py --windowed`，此版本不接受 CLI 子命令。
+
 脚本在临时目录新建构建环境，把 Python 入口、当前 `web/dist`、美术资源、Skill 和知识库打包，打印新 `LearnHarness-Classic.exe` 的路径；不会覆盖仓库已有的 EXE，不打包本机 `.env` 和课程库。交付时以脚本打印的文件为准。
 
 只需要双击启动软件窗口时，给打包脚本加 `--windowed`，生成 `LearnHarness-Classic-Desktop.exe`。桌面版和控制台版共用本机设置和课程库；运行 `serve`、`chat` 等终端命令时仍用不带该选项构建的版本。
