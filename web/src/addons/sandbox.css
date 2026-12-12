@@ -10,12 +10,13 @@
 
 .sandbox-lab {
   padding: var(--space-4);
-  background: var(--color-surface-elevated);
-  border: var(--line-thin) solid var(--color-border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-sm);
+  background: var(--desk-paper-bg);
+  border: var(--line-thin) solid var(--desk-paper-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--glass-top), var(--shadow-md);
 }
 
+.sandbox-instructions { font-size: var(--text-reading-base); line-height: var(--line-reading); }
 .sandbox-instructions, .sandbox-dialog p, .sandbox-verdict { margin: 0; }
 
 .sandbox-editor, .sandbox-console {
@@ -31,7 +32,7 @@
   gap: var(--space-2);
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-sm) var(--radius-sm) 0 0;
-  background: var(--color-canvas);
+  background: var(--color-accent-softer); color: var(--color-accent-ink);
   font-size: var(--text-ui-sm);
   font-weight: 600;
 }
@@ -44,7 +45,7 @@
   padding: var(--space-3);
   border: 0;
   border-radius: 0 0 var(--radius-sm) var(--radius-sm);
-  background: var(--color-surface-elevated);
+  background: var(--glass-surface);
   color: inherit;
   font: var(--text-ui-sm)/1.55 var(--font-mono);
   tab-size: 4;
@@ -59,7 +60,7 @@
 }
 .sandbox-actions button, .sandbox-dialog button { min-height: var(--control-md); }
 .button.sandbox-submit {
-  background: var(--color-accent);
+  background: var(--accent-gradient);
   color: var(--color-on-accent);
   border-color: transparent;
   font-weight: 600;
@@ -89,14 +90,11 @@
 .sandbox-dialog {
   width: min(27rem, calc(100vw - var(--space-10)));
   padding: var(--space-5);
-  background: var(--color-surface-elevated);
   box-sizing: border-box;
 }
 dialog.modal-shell:has(> .sandbox-dialog) {
   width: max-content;
   max-width: calc(100vw - var(--space-6));
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-float);
 }
 .sandbox-dialog header { display: flex; align-items: center; gap: var(--space-2); }
 .sandbox-dialog header > svg { width: var(--icon-md); }

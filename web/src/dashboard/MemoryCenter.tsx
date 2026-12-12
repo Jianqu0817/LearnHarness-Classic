@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, BrainCircuit, BookCheck, Compass, GitFork, Layers3, List, Pencil, Pin, PinOff, Trash2, UserRound } from 'lucide-react'
+import { SelectionPill } from '../theme/MotionShell'
 import { KnowledgeGraphCanvas } from './KnowledgeGraphCanvas'
 import { submitTextarea } from '../app/shortcuts'
 import { deleteInsight, demoMemory, formatReviewDate, getMemory, insightLabels, masteryLabels, updateInsight } from './memory'
@@ -373,9 +374,11 @@ function GraphView({ graph, onOpenSession }: GraphViewProps) {
     <div className="study-graph-view">
       <div className="study-segment study-graph-switch" role="group" aria-label="命题视图">
         <button type="button" className="study-btn" aria-pressed={mode === 'canvas'} onClick={() => setMode('canvas')}>
+          {mode === 'canvas' && <SelectionPill layoutId="graph-view-pill" />}
           <GitFork aria-hidden="true" />星图
         </button>
         <button type="button" className="study-btn" aria-pressed={mode === 'list'} onClick={() => setMode('list')}>
+          {mode === 'list' && <SelectionPill layoutId="graph-view-pill" />}
           <List aria-hidden="true" />列表
         </button>
       </div>
@@ -555,6 +558,7 @@ export function MemoryCenter({ learnerId, isDemo, onOpenSession, onEditProfile, 
           <div className="study-layers" role="group" aria-label="记忆层级">
             {layers.map(({ id, title, description, icon: Icon }) => (
               <button key={id} type="button" aria-pressed={layer === id} aria-controls="memory-layer" onClick={() => setLayer(id)}>
+                {layer === id && <SelectionPill layoutId="memory-layer-pill" />}
                 <span className="study-layer-marker"><Icon aria-hidden="true" /></span>
                 <strong>{title}</strong><small>{description}</small>
               </button>

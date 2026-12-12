@@ -1,17 +1,5 @@
-.board-card {
-  display: grid;
-  gap: var(--space-2);
-  padding: var(--space-4);
-  border: var(--line-thin) solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface-elevated);
-  box-shadow: var(--shadow-sm);
-  color: var(--color-ink);
-  font: var(--text-ui-base)/var(--line-ui) var(--font-ui);
-}
-
 .board-card :is(h3, p) { margin: 0; }
-.board-card h3 { font-size: var(--text-ui-base); font-weight: 700; }
+.board-card h3 { font-size: var(--text-ui-lg); font-weight: 700; }
 .board-card__kind { color: var(--color-accent-ink); font-size: var(--text-ui-sm); font-weight: 700; }
 .board-card__hint { padding: var(--space-2); background: var(--color-accent-soft); border-radius: var(--radius-sm); }
 
@@ -31,7 +19,7 @@
   min-width: 0;
 }
 
-.board-card__choices { margin: 0; padding: 0; border: 0; }
+.board-card__choices { margin: 0; padding: 0; border: 0; gap: var(--space-2); }
 .board-card :is(legend, .board-card__write label) { color: var(--color-ink-soft); font-size: var(--text-ui-sm); }
 
 .board-card__choice,
@@ -46,22 +34,25 @@
 }
 
 .board-card :is(button, .board-card__choice) {
-  transition: background-color var(--dur-fast) var(--ease-standard),
-    border-color var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard),
-    transform var(--dur-fast) var(--ease-spring);
+  transition: transform var(--dur-fast) var(--ease-out-expo);
 }
-.board-card button:active:not(:disabled) { transform: scale(.975); }
+.board-card button:active:not(:disabled) { transform: scale(.98); }
 
 .board-card__choice {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-paper);
+  background: var(--glass-surface); box-shadow: var(--glass-top), var(--shadow-xs);
   cursor: pointer;
 }
+.board-card__choice:has(input:checked) { box-shadow: var(--glass-top), var(--shadow-focus); }
 
 .board-card__choice input { margin: 0; flex: 0 0 auto; accent-color: var(--color-accent); }
 
 .board-card button {
+  border-radius: var(--radius-pill); min-height: var(--control-md); padding-inline: var(--space-3);
   white-space: nowrap;
   background: var(--color-surface);
   color: inherit;
@@ -71,7 +62,7 @@
 
 .board-card :is(button[aria-pressed="true"], button:not(:disabled):hover, .board-card__choice:hover, .board-card__choice:has(input:checked)) {
   color: var(--color-accent-ink);
-  border-color: var(--color-accent);
+  border-color: var(--color-accent-ring);
   background: var(--color-accent-soft);
 }
 
@@ -83,9 +74,10 @@
   padding-block: var(--space-1);
   resize: vertical;
   color: inherit;
-  background: var(--color-canvas);
+  background: var(--glass-surface-strong);
 }
 
 .board-card__actions { justify-content: space-between; margin-block-start: var(--space-1); }
 .board-card__actions p { flex: 1 1 0; min-width: 0; color: var(--color-ink-soft); overflow-wrap: anywhere; }
-.board-card__actions button { margin-inline-start: auto; color: var(--color-accent-ink); border-color: var(--color-accent); }
+.board-card__actions button { margin-inline-start: auto; padding-inline: var(--space-5); }
+.board-card__actions button:not(:disabled) { color: var(--color-on-accent); background: var(--accent-gradient); box-shadow: var(--shadow-sm); }

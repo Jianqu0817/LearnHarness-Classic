@@ -1,4 +1,5 @@
 import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react'
+import {m} from 'motion/react'
 import {BookOpen, Clapperboard, Clock3, Columns2, FlaskConical, MessageSquareText, PanelLeftClose,
   PanelLeftOpen, PanelRight, Plus, Settings2, Shapes, ClipboardCheck, FolderOpen, Palette, SlidersHorizontal, X} from 'lucide-react'
 import {CommandApprovalModal, WorkspaceModal} from '../addons/CommandApprovalModal'
@@ -17,6 +18,7 @@ import {MemoryCenter} from '../dashboard/MemoryCenter'
 import {demoMemory, getMemory, type LearnerMemory} from '../dashboard/memory'
 import {SettingsDialog, type DashboardSettings, type DashboardSettingsPatch, type SettingsTab} from '../dashboard/SettingsDialog'
 import {ReviewQueue} from '../review/ReviewQueue'
+import {MotionShell, SelectionPill} from '../theme/MotionShell'
 import {BoardReadingContext} from '../whiteboard/MarkdownDocBlock'
 import {enterRoom, useClassroomStore} from './classroomStore'
 import {Modal} from './dialog'
@@ -301,10 +303,11 @@ export default function App() {
     return () => controller.abort()
   }, [drawer, liveId, profileVersion])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.documentElement.dataset.theme = appearance.theme
+    document.documentElement.dataset.palette = appearance.stage_palette
     document.documentElement.style.setProperty('--font-scale', String(appearance.font_scale))
-  }, [appearance.theme, appearance.font_scale])
+  }, [appearance.theme, appearance.stage_palette, appearance.font_scale])
 
   // Reset beats before render-driven audio sees a new session with the previous session’s text.
   useLayoutEffect(() => {
@@ -616,7 +619,7 @@ export default function App() {
     setModal(null)
     window.requestAnimationFrame(() => lessonOptionsTrigger.current?.focus())
   }
-  const fakeWarning = !demo && settings.fake_provider && <div className="inline-alert" role="alert">
+  const fakeWarning = !demo && settings.fake_provider && <div className="inline-alert" data-tone="warning" role="alert">
     <span><strong>当前为模拟模型</strong>：只播放固定的注意力示例，不能解答你的自定义问题。请在模型设置中选择真实模型并保存。</span>
     <button className="button" onClick={() => {setSettingsTab('models'); setModal('settings')}}>模型设置</button>
   </div>
@@ -656,17 +659,21 @@ export default function App() {
       onClick={openSettings}><Settings2 aria-hidden="true"/></button>
   </>
 
-  return <BoardReadingContext.Provider value={{onAskQuote:askQuote,onReadingChange:setBoardReading}}><div className={'workbench' + (navCollapsed ? ' nav-collapsed' : '')}
+  const workbench = <div className={'workbench' + (navCollapsed ? ' nav-collapsed' : '')}
     data-immersive={immersive} data-stage-nav-open={immersive && stageNavOpen}>
     {immersive && stageNavOpen && <button type="button" className="stage-nav-scrim" aria-label="关闭舞台菜单" onClick={closeStageMenu}/>}
-    <aside className="sidebar" id="workbench-navigation" aria-label="工作台导航">
+    <m.aside className="sidebar" id="workbench-navigation" aria-label="工作台导航" initial={false}
+      animate={immersive && !stageNavOpen ? {x:-16, opacity:0} : {x:0, opacity:1}}>
       <div className="brand"><span className="brand-icon"><BookOpen/></span>
         <span className="nav-label">LearnHarness</span></div>
       <div className="sidebar-content">
         <div className="nav-heading">学习</div>
         {navItems.map(({id, label, icon:Icon}) => <button key={id} className="nav-item"
           aria-label={label} aria-current={view === id ? 'page' : undefined} title={label}
-          onClick={() => {setStageNavOpen(false); setView(id); if (id !== 'classroom') setDrawer(null)}}><Icon/><span className="nav-label">{label}</span></button>)}
+          onClick={() => {setStageNavOpen(false); setView(id); if (id !== 'classroom') setDrawer(null)}}>
+          {view === id && <SelectionPill layoutId="desktop-sidebar-pill"/>}
+          <Icon/><span className="nav-label">{label}</span>
+        </button>)}
         <div className="nav-heading">课堂操作</div>
         <button className="nav-item" title="新建或继续课堂" aria-label="新建或继续课堂" onClick={openSetup}>
           <Plus/><span className="nav-label">新建或继续课堂</span></button>
@@ -689,7 +696,7 @@ export default function App() {
           <Settings2/><span className="nav-label">设置</span>
         </button>
       </footer>
-    </aside>
+    </m.aside>
 
     {!immersive && <header className="topbar">
       <button className="icon-btn" aria-label={navCollapsed ? '展开导航栏' : '折叠导航栏'}
@@ -698,8 +705,14 @@ export default function App() {
         {navCollapsed ? <PanelLeftOpen/> : <PanelLeftClose/>}</button>
       <span className="topbar-title">{navItems.find(item => item.id === view)?.label}</span>
       <nav className="layout-switch" aria-label="课堂布局">
-        <button className="button" aria-label="工作台" title="工作台" aria-pressed={view === 'classroom' && !stage} onClick={() => selectLayout('studio')}><Columns2/><span>工作台</span></button>
-        <button className="button" aria-label="沉浸课堂" title="沉浸课堂" aria-pressed={view === 'classroom' && stage} onClick={() => selectLayout('stage')}><Clapperboard/><span>沉浸课堂</span></button>
+        <button className="button" aria-label="工作台" title="工作台" aria-pressed={view === 'classroom' && !stage} onClick={() => selectLayout('studio')}>
+          {view === 'classroom' && !stage && <SelectionPill layoutId="desktop-layout-pill"/>}
+          <Columns2/><span>工作台</span>
+        </button>
+        <button className="button" aria-label="沉浸课堂" title="沉浸课堂" aria-pressed={view === 'classroom' && stage} onClick={() => selectLayout('stage')}>
+          {view === 'classroom' && stage && <SelectionPill layoutId="desktop-layout-pill"/>}
+          <Clapperboard/><span>沉浸课堂</span>
+        </button>
       </nav>
       <div className="topbar-actions">
         <span className="connection-label" data-state={connectionState}><i aria-hidden="true"/>{status}</span>
@@ -718,7 +731,7 @@ export default function App() {
         profileVersion={profileVersion} onEditProfile={openOnboarding}
         onOpenSession={id=>{void enterCourse(id).catch(err=>setWarning(errorText(err)))}}/> :
         view === 'review' ? <ReviewQueue key={learnerId} learnerId={learnerId} personaId={persona} isDemo={demo} onOpenSession={id=>enterCourse(id,'practice')}/> :
-        stage ? <div className="classroom-frame"><ClassroomActionsContext.Provider value={{onContinue,onMoreExample,toolStatus:room.toolStatus}}>
+        stage ? <div className="classroom-frame" data-welcome-scene={active ? undefined : scene}><ClassroomActionsContext.Provider value={{onContinue,onMoreExample,toolStatus:room.toolStatus}}>
           <ClassroomTimingContext.Provider value={appearance}><GalgameStageView key={demo ? `demo:${replayVersion}` : liveId ?? 'welcome'}
           title={title} subtitle={active ? subtitle : undefined} welcome={welcome}
           context={demo ? '论文精读 · 示范课' : '互动研习'}
@@ -807,5 +820,11 @@ export default function App() {
       onOpenOnboarding={() => void openOnboarding()} onProfileSaved={() => setProfileVersion(version => version + 1)} onDataReset={onDataReset}/>}
     {modal === 'onboarding' && questionnaire && <OnboardingWizard learnerId={questionnaire.id} profile={questionnaire.profile} redo={questionnaire.redo}
       onDone={() => finishQuestionnaire(true)} onClose={() => finishQuestionnaire(false)}/>}
-  </div></BoardReadingContext.Provider>
+  </div>
+
+  return <MotionShell>
+    <BoardReadingContext.Provider value={{onAskQuote:askQuote,onReadingChange:setBoardReading}}>
+      {workbench}
+    </BoardReadingContext.Provider>
+  </MotionShell>
 }

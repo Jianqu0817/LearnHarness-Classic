@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, CalendarClock, CircleCheck } from 'lucide-react'
+import { ArrowRight, CalendarClock, CircleCheck, Clock3 } from 'lucide-react'
 import { createPractice, request } from '../app/connection'
 import { demoMemory, formatReviewDate, learnerPath, masteryLabels } from '../dashboard/memory'
 import type { KnowledgeConcept } from '../dashboard/memory'
@@ -76,7 +76,7 @@ export function ReviewQueue({ learnerId, isDemo, personaId, onOpenSession }: Rev
         <div><h1 id="review-title">到期复习</h1><p>按到期时间查看需要再想一遍的知识点。</p></div>
         {isDemo && <span className="study-tag">示范数据</span>}
       </div>
-      <section className="study-panel" aria-labelledby="review-list-title">
+      <section className="study-panel review-panel" aria-labelledby="review-list-title">
         <header className="study-panel-header">
           <h2 id="review-list-title">待复习知识点</h2>
           {visibleReviews && <span className="study-tag">{visibleReviews.length}{reviews && reviews.length > limit ? '+' : ''} 项</span>}
@@ -93,19 +93,19 @@ export function ReviewQueue({ learnerId, isDemo, personaId, onOpenSession }: Rev
           )}
           {visibleReviews && visibleReviews.length > 0 && (
             <>
-              <ul className="study-list">
+              <ul className="study-list review-list">
                 {visibleReviews.map(concept => (
-                  <li className="study-row study-row-header" key={concept.concept_id}>
+                  <li className="study-row study-row-header review-card" key={concept.concept_id}>
                     <div>
                       <h3>{concept.concept_name}</h3>
-                      <p className="study-muted">
-                        {concept.next_review_at && <>到期于 <time dateTime={concept.next_review_at}>{formatReviewDate(concept.next_review_at)}</time></>}
-                        {concept.interval_days > 0 && <> · 间隔 {concept.interval_days} 天</>}
+                      <p className="study-muted review-schedule">
+                        {concept.next_review_at && <span><CalendarClock aria-hidden="true" />到期于 <time dateTime={concept.next_review_at}>{formatReviewDate(concept.next_review_at)}</time></span>}
+                        {concept.interval_days > 0 && <span><Clock3 aria-hidden="true" />间隔 {concept.interval_days} 天</span>}
                       </p>
                     </div>
                     <div className="study-inline">
                       <span className="study-tag" data-status={concept.status}>{masteryLabels[concept.status]}</span>
-                      {!isDemo && onOpenSession && <button type="button" className="study-btn"
+                      {!isDemo && onOpenSession && <button type="button" className="study-btn study-primary"
                         aria-label={'开始练题：' + concept.concept_name} disabled={!!starting}
                         onClick={() => void startPractice(concept)}>
                         {starting === concept.concept_id ? '正在打开…' : '开始练题'}<ArrowRight aria-hidden="true"/>

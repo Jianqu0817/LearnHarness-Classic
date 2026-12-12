@@ -1,4 +1,5 @@
 import {useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode} from 'react'
+import {AnimatePresence, m} from 'motion/react'
 import {ArrowRight, ArrowUp, BookOpen, ChevronDown, Clapperboard, Mic, MicOff, Presentation, Square} from 'lucide-react'
 import {MarkdownText} from '../MarkdownText'
 import {BlackboardStage} from '../../whiteboard/BlackboardStage'
@@ -249,11 +250,14 @@ export function StudioView({title, subtitle, teacher, personaId, isDemo,
             <button className="studio-board-toggle" aria-expanded={boardOpen} onClick={() => setBoardOpen(!boardOpen)}>
               <Presentation/>课堂板书<span className="studio-board-count">{studio.board.pages.length} 页</span>
               <ChevronDown aria-hidden="true"/></button>
-            {boardOpen && <>
-              <BlackboardStage variant="paper" pages={studio.board.pages} activePageId={studio.board.activePageId}
-                onPageChange={selectPage} onSubmitConceptMap={onSubmitConceptMap} conceptSubmitBusy={conceptSubmitBusy}/>
-              <PointerOverlay pointer={studio.directive.pointer} personaId={personaId} onStage={false} paper/>
-            </>}
+            <AnimatePresence initial={false}>
+              {boardOpen && <m.div className="studio-board__sheet" initial={{opacity:0}} animate={{opacity:1}}
+                exit={{opacity:0, transition:{duration:0.1}}}>
+                <BlackboardStage variant="paper" pages={studio.board.pages} activePageId={studio.board.activePageId}
+                  onPageChange={selectPage} onSubmitConceptMap={onSubmitConceptMap} conceptSubmitBusy={conceptSubmitBusy}/>
+              </m.div>}
+            </AnimatePresence>
+            {boardOpen && <PointerOverlay pointer={studio.directive.pointer} personaId={personaId} onStage={false} paper/>}
           </section>}
         <div className="studio-messages" ref={messages} aria-label="课堂对话" role="log" aria-live="off">
           {log.length === 0 && <p className="empty">说说你已经知道什么，或从你的第一个问题开始。</p>}

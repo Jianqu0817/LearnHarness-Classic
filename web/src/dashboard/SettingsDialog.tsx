@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import {
   AudioLines, Check, ChevronDown, Clipboard, Database, Eye, EyeOff, Image,
@@ -13,6 +13,7 @@ import type { LearnerProfilePreferences, ResetScope } from '../app/connection'
 import type { CatalogEntry } from '../app/protocol'
 import { audioEngine } from '../multimodal/audioEngine'
 import { createSpeechInput, windowsVoiceTyping } from '../multimodal/speechInput'
+import { SelectionPill } from '../theme/MotionShell'
 import { AvatarRenderer } from '../theme/AvatarRenderer'
 import { StagePaletteChoices, type StagePalette } from '../theme/StagePalette'
 import './dashboard.css'
@@ -163,7 +164,10 @@ function Segment<T extends string>({ label, value, choices, onChange }: {
     <span id={id}>{label}</span>
     <div className="study-segment" role="group" aria-labelledby={id}>
       {choices.map(choice => <button type="button" key={choice.value} className="study-btn"
-        aria-pressed={choice.value === value} onClick={() => onChange(choice.value)}>{choice.icon}{choice.label}</button>)}
+        aria-pressed={choice.value === value} onClick={() => onChange(choice.value)}>
+        {choice.value === value && <SelectionPill layoutId={id} />}
+        {choice.icon}{choice.label}
+      </button>)}
     </div>
   </div>
 }
@@ -345,6 +349,14 @@ export function SettingsDialog({ settings, isDemo, localServices, learnerId, onS
   }
 
   const draft = { ...settings, ...edits }
+
+  // Preview only on the document. Closing without saving restores the persisted palette.
+  useLayoutEffect(() => {
+    if (draft.stage_palette === settings.stage_palette) return
+    document.documentElement.dataset.palette = draft.stage_palette
+    return () => { document.documentElement.dataset.palette = settings.stage_palette }
+  }, [draft.stage_palette, settings.stage_palette])
+
   const draftProfile = profile && { ...profile, ...profileEdits }
   const profilePatch: Partial<LearnerProfilePreferences> = {}
   if (!isDemo && profile && draftProfile) {
@@ -622,6 +634,7 @@ export function SettingsDialog({ settings, isDemo, localServices, learnerId, onS
         <nav className="study-settings-tabs" aria-label="设置分类">
           {tabs.map(({ id, icon: Icon, label }) => <button type="button" key={id} className="study-btn study-quiet"
             ref={tab === id ? activeNav : undefined} aria-pressed={tab === id} aria-controls="settings-content" onClick={() => setTab(id)}>
+            {tab === id && <SelectionPill layoutId="settings-tab-pill" />}
             <Icon aria-hidden="true" />{label}
           </button>)}
         </nav>
@@ -644,7 +657,7 @@ export function SettingsDialog({ settings, isDemo, localServices, learnerId, onS
                 ]} onChange={value => edit('theme', value)} />
                 <SettingRange label="字体缩放" value={draft.font_scale} min={0.9} max={1.3} onChange={value => edit('font_scale', value)} />
               </Group>
-              <Group label="沉浸课堂配色">
+              <Group label="主题配色">
                 <StagePaletteChoices value={draft.stage_palette} onChange={value => edit('stage_palette', value)} />
               </Group>
               <CatalogTiles type="teacher" label="教师角色" items={personas} value={draft.default_persona_id}

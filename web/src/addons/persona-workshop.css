@@ -1,9 +1,6 @@
 dialog.modal-shell:has(.persona-workshop) {
   width: min(960px, calc(100vw - var(--space-8)));
-  padding: 0;
-  border-radius: var(--radius-paper);
-  background: var(--color-surface);
-  box-shadow: var(--shadow-float);
+  scrollbar-width: thin;
 }
 
 .persona-workshop {
@@ -19,7 +16,7 @@ dialog.modal-shell:has(.persona-workshop) {
   gap: var(--space-4);
 }
 
-.persona-workshop__heading h2 { font-size: var(--text-ui-xl); font-weight: 720; line-height: 1.35; }
+.persona-workshop__heading h2 { font-size: var(--text-ui-xl); font-weight: 700; line-height: 1.35; }
 .persona-workshop__heading p,
 .persona-workshop small,
 .persona-workshop__hint { color: var(--color-ink-soft); }
@@ -39,13 +36,10 @@ dialog.modal-shell:has(.persona-workshop) {
   font: inherit;
   line-height: 1.35;
   cursor: pointer;
-}
-.persona-workshop button {
-  transition: background-color var(--dur-fast) var(--ease-standard), border-color var(--dur-fast) var(--ease-standard),
-    transform var(--dur-fast) var(--ease-spring);
+  transition: transform var(--dur-fast) var(--ease-out-expo);
 }
 .persona-workshop button:enabled:hover { background: var(--color-canvas); border-color: var(--color-border-strong); }
-.persona-workshop button:enabled:active { transform: scale(.975); }
+.persona-workshop button:enabled:active { transform: scale(.98); }
 .persona-workshop button:disabled { opacity: .55; cursor: default; }
 
 .persona-workshop :is(button, input, textarea):focus-visible,
@@ -55,10 +49,10 @@ dialog.modal-shell:has(.persona-workshop) {
 }
 .persona-workshop :is(input, textarea):focus-visible { box-shadow: var(--shadow-focus); }
 
-.persona-workshop button.persona-workshop__icon { border-color: transparent; padding: var(--space-2); }
+.persona-workshop button.persona-workshop__icon { border-color: transparent; background: transparent; padding: var(--space-2); }
 .persona-workshop button.persona-workshop__primary {
   border-color: transparent;
-  background: var(--color-accent);
+  background: var(--accent-gradient); box-shadow: var(--shadow-sm);
   color: var(--color-on-accent);
   font-weight: 600;
 }
@@ -66,23 +60,18 @@ dialog.modal-shell:has(.persona-workshop) {
 .persona-workshop button.persona-workshop__danger { color: var(--color-danger); }
 
 .persona-workshop__tabs {
-  display: flex;
-  gap: var(--space-4);
-  margin-block: var(--space-5) var(--space-4);
-  border-block-end: 1px solid var(--color-border);
+  display: flex; flex-wrap: wrap; width: fit-content; gap: var(--space-1);
+  padding: var(--space-1); margin-block: var(--space-5) var(--space-4);
+  background: var(--glass-hover); border-radius: var(--radius-paper);
 }
-
 .persona-workshop__tabs button {
-  padding-inline: var(--space-2);
-  border: 0;
-  border-block-end: 2px solid transparent;
-  border-radius: 0;
-  color: var(--color-ink-soft);
+  min-height: var(--control-md);
+  border: 0; border-radius: var(--radius-pill);
+  color: var(--color-ink-soft); background: transparent;
 }
 .persona-workshop__tabs button[aria-pressed="true"] {
-  border-block-end-color: var(--color-accent);
-  color: var(--color-accent-ink);
-  font-weight: 600;
+  color: var(--color-accent-ink); background: var(--color-surface-elevated);
+  box-shadow: var(--glass-top), var(--shadow-sm); font-weight: 600;
 }
 
 .persona-workshop__notice,
@@ -119,10 +108,11 @@ dialog.modal-shell:has(.persona-workshop) {
   text-align: start;
   width: 100%;
   min-height: 62px;
+  background: var(--glass-surface); box-shadow: var(--glass-top), var(--shadow-xs);
 }
 .persona-workshop__roster button[aria-pressed="true"] {
   background: var(--color-accent-soft);
-  border-color: var(--color-accent);
+  border-color: var(--color-accent-ring);
   color: var(--color-accent-ink);
 }
 .persona-workshop__roster button span,
@@ -145,7 +135,7 @@ dialog.modal-shell:has(.persona-workshop) {
   align-items: stretch;
   gap: var(--space-5);
   min-width: 0;
-  background: var(--color-canvas);
+  background: var(--desk-paper-bg); box-shadow: var(--shadow-md);
   border-radius: var(--radius-paper);
   overflow: hidden;
 }
@@ -153,7 +143,7 @@ dialog.modal-shell:has(.persona-workshop) {
   display: grid;
   place-items: center;
   min-height: 290px;
-  background: var(--color-accent-soft);
+  background: radial-gradient(ellipse at 50% 36%, var(--color-accent-soft), transparent 72%), var(--color-accent-softer);
 }
 .persona-workshop__portrait img { width: 100%; height: min(42vh, 320px); object-fit: contain; }
 .persona-workshop__profile-text {
@@ -165,9 +155,9 @@ dialog.modal-shell:has(.persona-workshop) {
   gap: var(--space-3);
   overflow-wrap: anywhere;
 }
-.persona-workshop__profile-text h3 { font-size: var(--text-ui-2xl); font-weight: 720; line-height: 1.2; }
+.persona-workshop__profile-text h3 { font-size: var(--text-ui-2xl); font-weight: 700; line-height: 1.2; }
 .persona-workshop__badge { color: var(--color-accent-ink); font-size: var(--text-ui-sm); font-weight: 700; }
-.persona-workshop__style { white-space: pre-line; color: var(--color-ink-soft); }
+.persona-workshop__style { white-space: pre-line; color: var(--color-ink-soft); font-size: var(--text-reading-base); line-height: var(--line-reading); }
 .persona-workshop__speech-style { display: grid; gap: var(--space-1); }
 .persona-workshop__speech-style div { display: grid; grid-template-columns: 4em minmax(0, 1fr); gap: var(--space-1); }
 .persona-workshop__speech-style dt { color: var(--color-ink-soft); }
