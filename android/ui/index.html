@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>LearnHarness</title>
+  <style>
+    body { margin: 0 }
+    .startup {
+      height: 100vh; display: flex; flex-direction: column; justify-content: center;
+      align-items: center; text-align: center; padding: 24px; box-sizing: border-box;
+      background: radial-gradient(ellipse at top left, #dce9ff, transparent 65%), #f4f7fc;
+      color: #475569; font: 500 15px/1.55 system-ui, sans-serif;
+    }
+    .startup .app-mark {
+      display: grid; place-items: center; width: 56px; height: 56px; border-radius: 18px;
+      font: italic 700 39px/1 Georgia,serif; color: white; margin-bottom: 18px;
+      background: linear-gradient(135deg, #4f8bff, #2b64d8);
+      box-shadow: inset 0 1px #ffffff80, 0 9px 28px -6px #2b64d85c;
+    }
+    .startup button { margin-top: 18px; background: #2b64d8; color: white }
+    @media (prefers-color-scheme: dark) {
+      .startup { background: radial-gradient(ellipse at top left, #192a4a, transparent 65%), #0b0f17; color: #eef2f9 }
+    }
+  </style>
+</head>
+<body>
+  <div id="root"><div class="startup"><span class="app-mark" aria-hidden="true">L</span>正在打开本机课库…</div></div>
+  <script type="module" src="./src/main.tsx"></script>
+</body>
+</html>

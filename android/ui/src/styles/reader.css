@@ -1,0 +1,154 @@
+.reader-controls {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  margin: 4px 12px 0;
+  padding: 4px;
+  border-radius: var(--radius-pill);
+}
+.reader-controls .seg { flex: 1; padding: 2px }
+.reader-controls .seg-label { white-space: nowrap }
+.reader-type, .reader-zoom, .reader-folio, .reader-nav, .reader-pager, .reader-pager form {
+  display: flex;
+  align-items: center;
+}
+.reader-type { margin-left: 12px; font-size: .92rem; font-weight: 500 }
+.reader-type svg { margin-right: 7px; color: var(--accent) }
+.reader-zoom { margin-left: 6px }
+.reader-zoom output {
+  min-width: 49px;
+  text-align: center;
+  font-weight: 600;
+  font-size: .83rem;
+  padding: 4px 6px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-radius: var(--radius-pill);
+}
+.reader-limit { align-self: center; margin: 10px auto 0; font-weight: 600 }
+.reader-pages {
+  padding: 14px 12px 18px;
+  overflow-x: hidden;
+}
+.reader-pages > * + *, .reader-page + .reader-page { margin-top: var(--gap) }
+.reader-sources:empty { display: none }
+.reader-page { padding: 18px 20px 22px }
+.reader-folio {
+  margin-bottom: 14px;
+  min-height: 27px;
+  font-weight: 500;
+  font-size: .81rem;
+  color: var(--ink-secondary);
+  -webkit-user-select: none;
+  user-select: none;
+}
+.reader-folio > svg { margin-right: 7px; color: var(--accent) }
+.reader-folio > i { flex: 1; height: 1px; margin: 0 11px; background: var(--border-subtle) }
+.reader-page .original {
+  white-space: pre-wrap;
+  line-height: 1.82;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+.reader-page [data-heading="true"]::first-line {
+  font-size: 1.16em;
+  line-height: 1.5;
+  font-weight: 600;
+}
+.reader-page mark {
+  color: inherit;
+  background: linear-gradient(175deg, rgba(255,211,101,.26), rgba(255,196,65,.55));
+  border-radius: .22em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  animation: reader-highlight .38s ease-out;
+}
+.dark .reader-page mark { background: linear-gradient(175deg, rgba(251,191,36,.17), rgba(251,191,36,.33)) }
+@keyframes reader-highlight {
+  45% { background-color: var(--warning-soft); box-shadow: 0 0 0 4px var(--warning-soft) }
+}
+.reader .image-frame {
+  overflow: auto;
+  max-width: 100%;
+  max-height: 60vh;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  border-radius: var(--radius-md);
+}
+.reader .full-page {
+  display: block;
+  max-width: none;
+  height: auto;
+  transition: width .2s ease-out;
+}
+
+.reader-vision { padding: 14px }
+.reader-vision summary {
+  justify-content: center;
+  color: var(--ink-secondary);
+  font-size: .82rem;
+  font-weight: 500;
+  white-space: nowrap;
+  min-height: 32px;
+}
+.reader-vision summary span { min-width: 0 }
+.reader-draft {
+  padding: 12px;
+  background: var(--warning-soft);
+  border-radius: var(--radius-sm);
+  font-size: .9rem;
+}
+.reader-draft b { color: var(--warning-ink) }
+.reader-draft .pre { line-height: 1.7 }
+.reader-vision .line { flex-wrap: wrap }
+.reader-editor textarea { scroll-margin: 12px 0 }
+.reader-editor h4 { font-size: .94rem }
+.reader-nav > .grow {
+  min-height: 44px;
+  padding: 9px 5px;
+  font-size: .92rem;
+}
+.reader-pager {
+  flex: none;
+  margin-right: 8px;
+}
+.reader-pager form {
+  font-size: .89rem;
+  font-weight: 500;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+}
+.reader-pager input {
+  padding: 4px;
+  width: 48px;
+  height: 38px;
+  margin-right: 6px;
+  text-align: center;
+  font-weight: 600;
+  background: var(--paper);
+}
+.reader-pager input::-webkit-inner-spin-button,
+.reader-pager input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0 }
+.reader-picked { animation: reader-picked .34s ease-out }
+@keyframes reader-picked {
+  42% { box-shadow: 0 0 0 5px var(--accent-soft), var(--button-shadow) }
+}
+
+.phone[data-keyboard="true"] .reader-controls { display: none }
+.phone[data-keyboard="true"] .reader-editor textarea { height: 98px }
+@media (max-width: 370px) {
+  .reader-controls { margin-left: 9px; margin-right: 9px }
+  .reader-pages { padding: 12px 9px 16px }
+  .reader-page { padding: 15px 17px 19px }
+  .reader-zoom .icon { width: 36px }
+  .reader-pager { margin-right: 5px }
+  .reader-pager .icon { width: 36px }
+}
+@media (max-width: 345px) {
+  .reader-controls .seg-label svg, .reader-nav > button svg { display: none }
+  .reader-pager input { width: 42px }
+  .reader-pager .icon { width: 32px }
+}
+.legacy-webview .reader-controls .seg-label svg,
+.legacy-webview .reader .pill svg { margin-right: 4px }

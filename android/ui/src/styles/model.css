@@ -1,0 +1,184 @@
+.model-page {
+  --model-space: 16px;
+  padding: 12px var(--edge) calc(24px + var(--safe-bottom));
+  scroll-padding: 24px 0;
+}
+.model-page.model-first { padding-top: calc(14px + var(--safe-top)) }
+.model-welcome, .model-status, .model-form, .model-options, .model-privacy {
+  margin-bottom: var(--model-space);
+}
+
+/* The portrait stays in its own column even with larger system text. */
+.model-welcome {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 43%;
+  align-items: center;
+}
+.model-greeting {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.model-greeting h1 {
+  margin: 24px 0 6px;
+  font-size: 1.76rem;
+  letter-spacing: -.04em;
+}
+.model-greeting p {
+  color: var(--ink-secondary);
+  font-size: .92rem;
+}
+.model-restore {
+  margin-top: 18px;
+  min-height: 38px;
+  border-radius: var(--radius-pill);
+  box-shadow: inset 0 1px var(--glass-specular), var(--shadow-card);
+}
+.model-portrait {
+  width: 100%;
+  height: 23vh;
+  min-height: 164px;
+  max-height: 224px;
+  max-width: 192px;
+  justify-self: center;
+}
+.model-status {
+  display: flex;
+  align-items: center;
+  padding: 13px 16px;
+  font-size: .9rem;
+  color: var(--ink-secondary);
+  border-radius: var(--radius-md);
+}
+.model-status > * + * { margin-left: 11px }
+.model-online { color: var(--success-ink); font-weight: 500; flex: none }
+.model-status b { color: var(--ink); word-break: break-word }
+.model-status .pill { flex: none }
+
+.model-form, .model-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--model-space);
+}
+.model-form { padding: 20px }
+.model-provider, .model-key-title, .model-options-title {
+  display: flex;
+  align-items: center;
+  flex-direction: row;
+  justify-content: space-between;
+}
+.model-select { display: flex; position: relative; align-items: center; min-width: 0 }
+.model-select select {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-right: 37px;
+}
+.model-select > svg {
+  position: absolute;
+  right: 13px;
+  pointer-events: none;
+  color: var(--ink-secondary);
+}
+.model-provider .model-select { margin: 0; max-width: 76% }
+.model-provider select {
+  min-height: 42px;
+  padding: 8px 37px 8px 17px;
+  border-radius: var(--radius-pill);
+  border-color: transparent;
+  color: var(--accent);
+  background: var(--accent-soft);
+  font-size: .95rem;
+  font-weight: 600;
+}
+.model-provider svg { color: var(--accent) }
+.model-key-title { margin-bottom: 6px }
+.model-key-title .pill { padding: 2px 8px; font-size: .76rem }
+.model-options {
+  border-radius: var(--radius-md);
+  box-shadow: inset 0 1px var(--glass-specular), var(--shadow-card);
+}
+.model-options .fold-title {
+  min-height: 52px;
+  padding: 8px 17px;
+  font-size: .94rem;
+  border-radius: inherit;
+}
+.model-options-title { justify-content: flex-start }
+.model-options-title svg { margin-right: 8px }
+.model-options-title small { margin-left: auto; padding: 0 5px }
+.model-options .fold-body > .stack { padding: 0 17px 2px }
+.model-options .fold-body .model-group {
+  gap: 13px;
+  padding: 17px 0 19px;
+  border-top: 1px solid var(--border-subtle);
+  margin-top: 0;
+}
+.model-options .fold-body > .stack.tight { gap: 0 }
+.model-group h3 { font-size: 1rem }
+.model-group h3 + p { margin-top: -8px }
+.model-group small { display: inline; margin-left: 4px }
+.model-group .checkbox input { margin: 0 3px 0 0; flex: none }
+.model-group .checkbox { min-height: 32px }
+
+.model-privacy {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 8px;
+  padding: 11px 14px;
+  border-radius: var(--radius-md);
+  background: var(--paper-tint);
+  color: var(--ink-secondary);
+  font-size: .82rem;
+  line-height: 1.54;
+}
+.model-privacy svg { margin-top: 2px }
+.model-privacy bdi {
+  font-weight: 500;
+  word-break: break-all;
+  user-select: text;
+}
+.model-clear {
+  display: flex;
+  margin: 14px auto 0;
+  font-size: .9rem;
+  font-weight: 500;
+}
+
+@media (max-width: 375px) {
+  .model-greeting h1 { font-size: 1.6rem }
+  .model-greeting p { font-size: .865rem }
+  .model-form { padding: 16px }
+  .model-privacy { font-size: .79rem; padding: 10px 12px }
+}
+@media (max-height: 800px) {
+  .model-page { --model-space: 12px; padding-bottom: calc(18px + var(--safe-bottom)) }
+  .model-page.model-first { padding-top: calc(14px + var(--safe-top)) }
+  .model-greeting h1 { margin: 17px 0 4px }
+  .model-restore { margin-top: 12px }
+  .model-form { padding: 15px 17px }
+  .model-form input { padding-top: 9px; padding-bottom: 9px }
+  .model-options .fold-title { min-height: 48px }
+}
+@media (max-height: 715px) {
+  .model-page { --model-space: 9px; padding-bottom: calc(12px + var(--safe-bottom)) }
+  .model-page.model-first { padding-top: calc(8px + var(--safe-top)) }
+  .model-portrait { height: 142px; min-height: 0 }
+  .model-greeting h1 { margin: 9px 0 2px; font-size: 1.55rem }
+  .model-restore { margin-top: 8px; min-height: 34px; padding: 6px 11px }
+  .model-form { padding: 10px 15px 13px; gap: 8px }
+  .model-form label { line-height: 1.4; gap: 4px }
+  .model-provider select { min-height: 38px; padding-top: 6px; padding-bottom: 6px }
+  .model-key-title { margin-bottom: 4px }
+  .model-options .fold-title { min-height: 43px; padding: 6px 15px }
+  .model-privacy { padding: 7px 12px; line-height: 1.45 }
+  .model-page .primary.wide { min-height: 48px; padding: 10px 16px }
+}
+/* A small display can lose another 86px to a camera cutout and three-button
+   navigation. Keep both entry actions visible before the first scroll. */
+@media (max-height: 680px) {
+  .model-page.model-first { --model-space: 7px; padding-top: calc(5px + var(--safe-top)) }
+  .model-first .model-portrait { height: 128px }
+  .model-first .model-greeting h1 { margin-top: 6px }
+  .model-first .model-restore { margin-top: 6px }
+  .model-first .model-form { padding: 8px 15px 10px; gap: 7px }
+}

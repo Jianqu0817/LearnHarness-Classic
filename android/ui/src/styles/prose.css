@@ -1,0 +1,98 @@
+p, h1, h2, h3, h4, blockquote, pre { margin: 0 }
+h1, h2 { font-weight: 700 }
+h1 { font-size: 1.9rem; line-height: 1.28; letter-spacing: -.035em }
+h2 { font-size: 1.32rem; line-height: 1.42; letter-spacing: -.02em }
+h3, h4, b, strong { font-weight: 600 }
+h3 { font-size: 1.08rem; line-height: 1.5 }
+h4 { font-size: .97rem; line-height: 1.48 }
+h3 svg, h4 svg { margin-right: 6px; color: var(--accent) }
+small, .sub { color: var(--ink-secondary); font-size: .85rem; line-height: 1.57; font-weight: 400 }
+small { display: block }
+small + h3 { margin: 5px 0 }
+a { color: var(--accent); text-decoration: none; font-weight: 600 }
+summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 3px 0;
+  color: var(--accent);
+  list-style: none;
+  min-height: 38px;
+  cursor: pointer;
+  font-size: .93rem;
+  font-weight: 600;
+}
+summary::-webkit-details-marker { display: none }
+details[open] > summary { margin-bottom: 6px }
+details[open] > summary > svg:last-child { transform: rotate(180deg) }
+blockquote {
+  padding-left: 12px;
+  border-left: 3px solid var(--swatch);
+  font-size: .95rem;
+  color: var(--ink-secondary);
+  margin: .5em 0;
+}
+blockquote .link { font-size: .86rem }
+::selection { background-color: var(--orb-1) }
+.rich { max-width: 100%; min-width: 0; line-height: 1.74; overflow-wrap: anywhere }
+.rich > * + * { margin-top: .65em }
+.rich ul, .rich ol { margin: .5em 0; padding-left: 1.45em }
+.rich li + li { margin-top: .3em }
+.rich h1, .rich h2, .rich h3 { font-size: 1.09em }
+.rich a { text-decoration: underline; text-underline-offset: 3px }
+.rich hr { border: 0; border-top: 1px solid var(--border-strong) }
+.rich table { display: block; max-width: 100%; border-collapse: collapse; overflow: auto; font-size: .91em }
+.rich td, .rich th { padding: 6px 9px; border: 1px solid var(--border-strong) }
+.rich th { background: var(--paper-tint); font-weight: 600 }
+.rich input[type=checkbox] { width: auto; margin-right: 6px }
+code, pre { font: .916em/1.55 var(--font-code); border-radius: 6px }
+code { padding: 2px 4px; background: var(--paper-tint) }
+pre { overflow: auto; padding: 14px; white-space: pre; tab-size: 2 }
+pre code { padding: 0; font-size: 1em; background: none }
+.code-block {
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid rgba(169,200,255,.16);
+  border-radius: 16px;
+  background: #121c2e;
+  color: #eef5ff;
+}
+.code-block .code-bar {
+  min-height: 38px;
+  padding: 3px 7px 3px 14px;
+  background: #1e2b41;
+  color: #c1d2ea;
+  font-size: 13px;
+}
+.code-bar button { color: #d6e7ff; font-size: 12px; font-weight: 500; min-height: 31px; padding: 4px 9px; background: #ffffff0a }
+.rich .katex { font-size: 1.08em }
+.katex-display, .rich .katex-html { scrollbar-width: thin }
+.rich .katex-display {
+  max-width: 100%;
+  margin: .3em 0;
+  padding: 5px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+}
+.rich .katex-display > .katex { text-align: left; width: max-content; min-width: max-content; margin: 0 auto }
+.rich :not(.katex-display) > .katex {
+  display: inline-block;
+  vertical-align: middle;
+  overflow-x: auto;
+  max-width: 100%;
+  padding: .15em 0;
+}
+.message {
+  max-width: 92%;
+  min-width: 0;
+  padding: 12px 15px;
+  border-radius: 19px;
+  box-shadow: var(--shadow-card);
+  line-height: 1.67;
+}
+.message.assistant { background: var(--paper); align-self: flex-start; border-bottom-left-radius: 5px }
+.message.user { background: var(--accent-soft); align-self: flex-end; border-bottom-right-radius: 5px }
+.message .rich { line-height: 1.67 }
