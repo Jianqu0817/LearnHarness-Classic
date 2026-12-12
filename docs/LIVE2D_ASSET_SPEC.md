@@ -1,6 +1,19 @@
 # 小Z Live2D 资产规范
 
-当前已有小Z的六张透明差分和以待机图拆出的六层 PSD 草稿。内置小Z现在仍用静态立绘；PSD 还需拆细和补画，在 Cubism Editor 绑定网格、参数、物理与表情，再导出 .moc3 和配套文件。这份规范定义首套可运行模型与静态回退图的制作、打包和验收约定。
+内置小Z（`zhipu_xiaoz`）使用 Nemuri 分层模型和 LangCore WebGL2 渲染。现有 Inochi2D / Cubism 角色工坊导入格式不变；下面保留旧资产的制作和维护说明。
+
+## Nemuri 内置模型
+
+- `web/public/assets/personas/zhipu_xiaoz/langcore/` 保存本地 `live2d_rebuilt` 的 1728×2304 模型、48 个透明图层、挂点、遮罩、角色渲染设置和静态备用图；不转写成 INP1。
+- `web/src/theme/langcore-upstream/` 保留原版解析、网格渲染和物理源文件。课堂适配器把黑板焦点、表情、指板和语音振幅送入原引擎，课时推进和教杆仍由课堂处理。原版手臂参数是肩部摆动，不提供独立肘关节。
+- 来源、许可及此次接入范围见 `web/public/assets/langcore-notices/README.md`。内置视觉替换不迁移或覆盖用户自行导入的角色。
+
+## 旧版小Z与 Inochi2D 角色包
+
+- 旧半身版以原三视图正面为登记参考，先用 Nano Banana 3 重抠 2K 透明母版，再从同一位置补闭眼、开口与抬手后露出的发束。`tools/xiaoz_inp/flagship.py` 把这几块配准到原画，保留发丝边缘和衣饰的纹理，并输出 INP1 与独立透明立绘。2 张贴图图集各小于 4096²。脚本入口用 `--help` 查看；需要 NumPy、Pillow、OpenCV，桌面播放无需这些依赖。
+- 旧版原图制作路线仍可用：`tools/prepare_xiaoz_plate.ps1 -Source 三视图.png -Output 正面透明图.png` 生成登记参考，`python tools/xiaoz_inp/build.py 正面透明图.png xiaoz.inp` 生成旧式膝上版。这个流程借鉴 [LangCore Live2D Studio](https://github.com/Misakago/langcore-live2d-studio) 的坐标锁定方法，但其产物不依赖 LangCore 播放器。
+- 课堂通过 `character.json` 的 `inochi2d.parameters` 指定口型、眨眼、视线、呼吸和抬手参数，表情在 `inochi2d.expressions` 映射。抬手动作不带实体杆，板面只显示一根随目标移动的指示杆。角色包附带静态立绘，在模型加载失败时仍可上课。
+- 角色工坊支持 Creator 0.8 的 INP1 `.inp`（PNG 或 TGA 纹理），不支持 INP2。直接导入时可附一张 PNG／WebP 静态图。需要保留表情、参数映射或多张静态图时，用 ZIP：在根目录放入 `character.json`、`.inp` 和清单引用的图片，设 `rig_type: "inochi2d"` 和 `inochi2d.model`，按实际模型填写参数映射。另起一个 `id`，导入后就能与内置小Z并列使用。
 
 小Z的外观锚点和六种演出见[小Z角色规范](persona_zhipu_xiaoz.md)：黑狐耳、深色长发与角色右侧银蓝挑染、发带睡眼面罩、颈间银铃、黑白服装和细教杆。从现有待机立绘制作时，以[小Z拆层草稿](../art/templates/xiaoz/README.md)起步。若后续原画另加黑框眼镜，将它作为独立可关闭的配饰；现有待机立绘没有眼镜。
 

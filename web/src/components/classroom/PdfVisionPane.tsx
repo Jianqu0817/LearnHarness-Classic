@@ -16,11 +16,15 @@ export type PdfRegionQuestion = {
   imageUrl: string;
   quoteLabel: string;
 };
+export type PdfReadingPosition = { page: number; zoom: number; top: number; left: number };
 
 type PdfVisionPaneProps = {
   docId: string;
   apiBaseUrl?: string;
   initialPage?: number;
+  citationKey?: string;
+  position?: PdfReadingPosition;
+  onReading?: (position: PdfReadingPosition, moved: boolean) => void;
   onAskRegion: (region: PdfRegionQuestion) => void | Promise<void>;
 };
 
@@ -44,18 +48,20 @@ export function PdfVisionPane({ apiBaseUrl = "", ...props }: PdfVisionPaneProps)
   return <PdfReader key={pdfPath} {...props} apiBase={apiBase} pdfPath={pdfPath} />;
 }
 
-function PdfReader({ docId, initialPage = 1, onAskRegion, apiBase, pdfPath }: Omit<PdfVisionPaneProps, "apiBaseUrl"> & {
+function PdfReader({ docId, initialPage = 1, citationKey, position, onReading, onAskRegion, apiBase, pdfPath }: Omit<PdfVisionPaneProps, "apiBaseUrl"> & {
   apiBase: string; pdfPath: string;
 }) {
   const hintId = useId();
   const pageErrorId = useId();
   const [meta, setMeta] = useState<PdfMeta>();
   const [metaError, setMetaError] = useState("");
-  const [wantedPage, setPage] = useState(Math.max(1, initialPage));
+  const [wantedPage, setPage] = useState(Math.max(1, position?.page ?? initialPage));
   const page = meta && wantedPage > meta.page_count ? 1 : wantedPage;
   const [jumpDraft, setJumpDraft] = useState<string>();
   const [jumpError, setJumpError] = useState("");
-  const [zoom, setZoom] = useState(100);
+  const [zoom, setZoom] = useState(position?.zoom ?? 100);
+  const initialPosition = useRef(position);
+  const previousCitation = useRef(citationKey);
   const [imageResult, setImageResult] = useState<{ page: number; ok: boolean }>();
   const [region, setRegion] = useState<{ bbox: Bbox; selected: boolean }>();
   const [asking, setAsking] = useState(false);
@@ -69,6 +75,22 @@ function PdfReader({ docId, initialPage = 1, onAskRegion, apiBase, pdfPath }: Om
   const cropRequest = useRef<AbortController>(null);
   const selectedBbox = region?.selected ? region.bbox : undefined;
   const pageImage = imageResult?.page === page ? imageResult : undefined;
+
+  useLayoutEffect(() => {
+    if (meta && initialPosition.current) {
+      scrollerRef.current?.scrollTo(initialPosition.current);
+      initialPosition.current = undefined;
+    }
+  }, [meta]);
+
+  useLayoutEffect(() => {
+    const previous = previousCitation.current;
+    previousCitation.current = citationKey;
+    if (citationKey && previous !== citationKey) {
+      initialPosition.current = undefined;
+      changePage(initialPage, false);
+    }
+  }, [citationKey, initialPage]);
 
   useEffect(() => {
     const abort = new AbortController();
@@ -86,6 +108,10 @@ function PdfReader({ docId, initialPage = 1, onAskRegion, apiBase, pdfPath }: Om
     const reader = readerRef.current!;
     const paper = pageRef.current!;
     const actions = actionsRef.current!;
+    if (getComputedStyle(actions).position === "static") {
+      askRef.current?.focus({ preventScroll: true });
+      return;
+    }
     const [x0, y0, x1, y1] = selectedBbox;
     function placeActions() {
       const viewport = view.getBoundingClientRect();
@@ -121,14 +147,31 @@ function PdfReader({ docId, initialPage = 1, onAskRegion, apiBase, pdfPath }: Om
     setAskError("");
   }
 
-  function changePage(nextPage: number) {
+  function changePage(nextPage: number, moved = true) {
     setJumpDraft(undefined);
     setJumpError("");
-    if (nextPage === page) return;
+    if (nextPage === page) {
+      if (!moved) {
+        scrollerRef.current?.scrollTo({ top: 0, left: 0 });
+        onReading?.({ page, zoom, top: 0, left: 0 }, false);
+      }
+      return;
+    }
     clearRegion();
     setImageResult(undefined);
     setPage(nextPage);
     scrollerRef.current?.scrollTo({ top: 0, left: 0 });
+    onReading?.({ page: nextPage, zoom, top: 0, left: 0 }, moved);
+  }
+
+  function changeZoom(nextZoom: number) {
+    setZoom(nextZoom);
+    rememberPosition(true, nextZoom);
+  }
+
+  function rememberPosition(moved: boolean, ratio = zoom) {
+    const viewport = scrollerRef.current;
+    if (viewport) onReading?.({ page, zoom: ratio, top: viewport.scrollTop, left: viewport.scrollLeft }, moved);
   }
 
   function jumpToPage(event: FormEvent<HTMLFormElement>) {
@@ -204,27 +247,29 @@ function PdfReader({ docId, initialPage = 1, onAskRegion, apiBase, pdfPath }: Om
     }}>
     {metaError ? <p className="pdf-vision__error" role="alert">无法打开 PDF：{metaError}</p> :
       !meta ? <p className="pdf-vision__notice" role="status">正在读取 PDF…</p> : <>
-        <header className="pdf-vision__header">
-          <h3>{meta.title}</h3>
-          <p id={hintId}>拖动框选页面区域；追问使用同页文字，截图供你对照。</p>
-        </header>
-        <div className="pdf-vision__toolbar" aria-label="PDF 阅读工具" role="group">
-          <form className="pdf-vision__tools" onSubmit={jumpToPage} aria-label="PDF 分页">
-            <button type="button" aria-label="上一页" title="上一页" disabled={page <= 1 || asking}
-              onClick={() => changePage(page - 1)}><ChevronLeft aria-hidden="true" /></button>
-            <input aria-label={"跳转到页码（共 " + meta.page_count + " 页），按回车确认"} inputMode="numeric" value={jumpDraft ?? page} disabled={asking}
-              aria-invalid={Boolean(jumpError)} aria-describedby={jumpError ? pageErrorId : undefined}
-              onChange={event => { setJumpDraft(event.target.value); setJumpError(""); }} />
-            <span aria-hidden="true">/ {meta.page_count}</span>
-            <button type="button" aria-label="下一页" title="下一页" disabled={page >= meta.page_count || asking}
-              onClick={() => changePage(page + 1)}><ChevronRight aria-hidden="true" /></button>
-          </form>
-          <div className="pdf-vision__tools" aria-label="PDF 缩放" role="group">
-            <button type="button" aria-label="缩小页面" title="缩小页面" disabled={zoom <= 75}
-              onClick={() => setZoom(zoom - 25)}><Minus aria-hidden="true" /></button>
-            <output title={zoom === 100 ? "适合栏宽" : undefined} aria-label="显示比例">{zoom}%</output>
-            <button type="button" aria-label="放大页面" title="放大页面" disabled={zoom >= 200}
-              onClick={() => setZoom(zoom + 25)}><Plus aria-hidden="true" /></button>
+        <div className="pdf-vision__controls">
+          <header className="pdf-vision__header">
+            <h3>{meta.title}</h3>
+            <p id={hintId}>拖动框选页面区域；追问使用同页文字，截图供你对照。</p>
+          </header>
+          <div className="pdf-vision__toolbar" aria-label="PDF 阅读工具" role="group">
+            <form className="pdf-vision__tools" onSubmit={jumpToPage} aria-label="PDF 分页">
+              <button type="button" aria-label="上一页" title="上一页" disabled={page <= 1 || asking}
+                onClick={() => changePage(page - 1)}><ChevronLeft aria-hidden="true" /></button>
+              <input aria-label={"跳转到页码（共 " + meta.page_count + " 页），按回车确认"} inputMode="numeric" value={jumpDraft ?? page} disabled={asking}
+                aria-invalid={Boolean(jumpError)} aria-describedby={jumpError ? pageErrorId : undefined}
+                onChange={event => { setJumpDraft(event.target.value); setJumpError(""); }} />
+              <span aria-hidden="true">/ {meta.page_count}</span>
+              <button type="button" aria-label="下一页" title="下一页" disabled={page >= meta.page_count || asking}
+                onClick={() => changePage(page + 1)}><ChevronRight aria-hidden="true" /></button>
+            </form>
+            <div className="pdf-vision__tools" aria-label="PDF 缩放" role="group">
+              <button type="button" aria-label="缩小页面" title="缩小页面" disabled={zoom <= 75}
+                onClick={() => changeZoom(zoom - 25)}><Minus aria-hidden="true" /></button>
+              <output title={zoom === 100 ? "适合栏宽" : undefined} aria-label="显示比例">{zoom}%</output>
+              <button type="button" aria-label="放大页面" title="放大页面" disabled={zoom >= 200}
+                onClick={() => changeZoom(zoom + 25)}><Plus aria-hidden="true" /></button>
+            </div>
           </div>
         </div>
         {jumpError && <p className="pdf-vision__error" id={pageErrorId} role="alert">{jumpError}</p>}
@@ -233,6 +278,7 @@ function PdfReader({ docId, initialPage = 1, onAskRegion, apiBase, pdfPath }: Om
         {!pageImage && <p className="pdf-vision__notice" role="status">正在渲染第 {page} 页…</p>}
         <div className="pdf-vision__reader" ref={readerRef}>
           <div className="pdf-vision__scroller" ref={scrollerRef} tabIndex={0} role="region" aria-label="PDF 页面视图"
+            onScroll={() => rememberPosition(false)}
             aria-describedby={hintId} aria-busy={!pageImage}>
             <div key={page} className="pdf-vision__page" ref={pageRef} data-ready={pageImage?.ok === true}
               hidden={pageImage?.ok === false} style={{ width: zoom + "%", aspectRatio: paper && paper.width + " / " + paper.height }}

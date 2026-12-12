@@ -13,6 +13,7 @@ import {InteractiveCardWidget} from '../../whiteboard/InteractiveCardWidget'
 import {windowsVoiceTyping} from '../../multimodal/speechInput'
 import {submitTextarea} from '../../app/shortcuts'
 import {cardLabels} from '../../app/classroomLabels'
+import {RoadmapStageRibbon, type RoadmapEntryProps} from './TeachingRoadmapPanel'
 
 export function Composer({busy, draft, onDraft, onSend, speech, onAbort, generating}: {
   busy: boolean; draft: string; onDraft: (draft: string | ((previous: string) => string)) => void
@@ -81,6 +82,7 @@ export function Composer({busy, draft, onDraft, onSend, speech, onAbort, generat
 const socraticRequest = '接下来请优先用苏格拉底式追问：先问我为什么，再根据我的回答逐层追问，保留原有学习契约和验证规则。'
 const endSocraticRequest = '我已切换课堂模式，请按当前模式继续，不再额外要求苏格拉底式追问。'
 export const isModePreferenceMessage = (message: string) => message === socraticRequest || message === endSocraticRequest
+export const isSocraticPreferenceMessage = (message?: string) => message === socraticRequest
 
 export function ClassroomControls({sessionId, mode, busy, onModeChange, onSend}: {
   sessionId: string; mode: ControlMode; busy: boolean
@@ -95,7 +97,7 @@ export function ClassroomControls({sessionId, mode, busy, onModeChange, onSend}:
   const [error, setError] = useState('')
   useEffect(() => { setSavedMode(mode) }, [sessionId, mode])
 
-  const socratic = lastPreference === socraticRequest
+  const socratic = isSocraticPreferenceMessage(lastPreference)
   const selected = savedMode === 'hybrid' && socratic ? 'socratic' : savedMode
   async function select(choice: 'guided' | 'socratic' | 'self_directed') {
     const next = choice === 'socratic' ? 'hybrid' : choice
@@ -185,7 +187,7 @@ function ContractCard({card, busy, isDemo, onAnswer}: InteractionCardProps) {
   </article>
 }
 
-type StudioProps = {
+type StudioProps = RoadmapEntryProps & {
   title: string; subtitle: string; teacher: string; personaId: string; isDemo: boolean
   onStage: () => void; onSource: () => void
   card?: ReactNode; children?: ReactNode; lessonControls?: ReactNode
@@ -200,7 +202,7 @@ type StudioProps = {
 
 export function StudioView({title, subtitle, teacher, personaId, isDemo,
     onStage, onSource, card, children, lessonControls, evidenceTarget, onSubmitConceptMap, conceptSubmitBusy, onAskQuote,
-    onContinue, onMoreExample, toolStatus}: StudioProps) {
+    onContinue, onMoreExample, toolStatus, blueprint, section, stageIndex, onRoadmap}: StudioProps) {
   const {studio, log, running, selectPage} = useClassroomStore()
   const scroller = useRef<HTMLDivElement>(null)
   const messages = useRef<HTMLDivElement>(null)
@@ -229,13 +231,18 @@ export function StudioView({title, subtitle, teacher, personaId, isDemo,
     }}>
       <div className="workspace-reading studio-reading">
         <header className="workspace-heading">
-          <div className="eyebrow">{isDemo ? '论文精读 · 示范课' : '当前课堂'}</div>
-          <h1>{title}</h1><p>{subtitle}</p>
-          <div className="inline-actions">
-            <button className="button" onClick={onSource}><BookOpen/>原文与资料</button>
-            <button className="button" onClick={onStage}><Clapperboard/>进入沉浸课堂</button>
+          <div className="workspace-heading__intro">
+            <div className="eyebrow">{isDemo ? '论文精读 · 示范课' : '当前课堂'}</div>
+            <h1>{title}</h1><p>{subtitle}</p>
           </div>
-          {lessonControls}
+          <RoadmapStageRibbon blueprint={blueprint} section={section} stageIndex={stageIndex} onRoadmap={onRoadmap}/>
+          <div className="workspace-heading__actions">
+            <div className="inline-actions">
+              <button className="button" onClick={onSource}><BookOpen/>原文与资料</button>
+              <button className="button" onClick={onStage}><Clapperboard/>进入沉浸课堂</button>
+            </div>
+            {lessonControls}
+          </div>
         </header>
         {studio.board.pages.some(page => page.blocks.length) &&
           <section className="studio-board">

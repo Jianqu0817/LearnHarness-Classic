@@ -31,15 +31,36 @@ export type LiveSession = {
   session_id:string;learner_id:string;topic:string;persona_id?:string;scene_id?:string;source_doc_ids:string[]
   kind?:'teaching'|'practice';control_mode?:ControlMode;scenario?:Scenario
   active_problem_id?:string|null;active_turn_id?:string|null;current_stage_id?:string;current_stage_index?:number;turn_count:number;updated_at:string
+  hint_level?:number;using_fallback_card?:boolean;needs_macro_replan?:boolean;macro_replan_reason?:string|null
 }
 export type LearnerBlueprint = {
+  is_fallback?:boolean
   lesson_index?:number
-  stages:{stage_id:string;title:string;objective:string;exit_criteria:string}[]
+  paradigm_template?:string
+  positioning?:'interleaved_transfer'|'blocked_drill'
+  element_interactivity?:'low'|'medium'|'high'
+  override_reason?:string|null
+  contract?:{target_depth?:TargetDepth;surface_style:string;verification_rule:string;session_frequency_note?:string;practice_preference?:PracticePreference}
+  stages:{stage_id:string;title:string;objective:string;exit_criteria:string;target_concepts?:string[];
+    task_class?:string;is_transfer_variant?:boolean;duration_minutes?:number|null}[]
   adaptation_diff:string[]
 }
 export type CoursePlan = {
   plan_id:string; topic:string; current_lesson_index:number
+  plan_mode?:'multi_lesson_syllabus'|'rolling_single';rationale?:string
   milestones:{lesson_index:number;title:string;focus_concepts:string[];status:'pending'|'active'|'completed'|'skipped'}[]
+}
+export type TeachingTelemetry = {
+  hint_level:number;hint_level_name:string;using_fallback_card:boolean;needs_macro_replan:boolean;macro_replan_reason:string
+  active_directive:{target_role:string;action:string;trigger_condition:string;acceptance_check:string}|null
+  active_strategies:{title:string;category:string}[]
+}
+export type ActiveProfileFactors = {
+  display_name:string;target_depth:TargetDepth;pace_preference:'gentle'|'balanced'|'fast';preferred_control_mode:ControlMode
+  interests:string[];teaching_style_preferences:string[];friction_points:string[]
+  pinned_insights:{insight_id:string;category:string;summary:string}[]
+  matched_concepts:{concept_id:string;concept_name:string;status:'mastered'|'tentative';solo_level:number|null}[]
+  active_misconceptions:{misconception_id:string;description:string}[]
 }
 export type PracticeProblem = {problem_id:string;prompt:string}
 export type SideChatInput = {question:string;selected_quote?:string;anchor_message_id?:string}
@@ -53,15 +74,24 @@ export type LiveView = {
   side_chats?:SideChatExchange[]
   course_plan?:CoursePlan|null
   problem?:PracticeProblem|null
+  teaching_telemetry?:TeachingTelemetry
+  active_profile?:ActiveProfileFactors
 }
 
-export type IntakeDecision = {ready:boolean;needs_web_research:boolean;goal:string;level:string}
+export type IntakeDecision = {ready:boolean;needs_web_research:boolean;goal:string;level:string;scenario?:Scenario;target_depth?:TargetDepth}
+export type IntakeConfirmation = {
+  updated_at:string;topic:string;goal:string;starting_point:'background'|'apply';scenario:Scenario;target_depth:TargetDepth
+}
 export type GroundingUpload = {doc_id:string;title:string;chunk_count:number}
 export type IntakeView = {
-  id:string;title:string;phase:'intake'|'ready'|'lesson'
+  id:string;title:string;phase:'intake'|'ready'|'lesson';updated_at:string
   preparation?:'researching'|'compiling'|null
   messages:{role:'user'|'assistant'|'system';content:string;speaker?:string}[]
   source_doc_ids:string[];attached_materials:GroundingUpload[];decision:IntakeDecision
+  recovery?: {
+    reason:'length'|'invalid_output'|'unanswered';topic:string;goal:string;latest_message:string;previous_goal:string
+    scenario:Scenario;target_depth:TargetDepth
+  } | null
 }
 
 export type HomeworkPack = {
@@ -72,6 +102,7 @@ export type HomeworkPack = {
 }
 export type AssessmentReport = {
   report_id:string;summary:string;overall_solo_level:number;dominant_icap_mode:'passive'|'active'|'constructive'|'interactive'
+  tone_score:number;structure_score:number;pseudo_effective_flag:boolean
   proposed_mastery_updates:{
     concept_id:string;concept_name:string;proposed_status:'unseen'|'tentative'|'mastered'
     evidence_type:string;evidence_quote:string;solo_level:number;rationale:string;misconception_detected?:string|null
@@ -79,7 +110,11 @@ export type AssessmentReport = {
   friction_points:{stage_id:string;turn_id:string|null;symptom:string;evidence_quote:string}[]
   directive:{action:string;trigger_condition:string;acceptance_check:string}
 }
-export type AssessmentJob = {status:'queued'|'running'|'completed'|'failed'|'aborted';error:string|null}
+export type AssessmentJob = {job_id:string;status:'queued'|'running'|'completed'|'failed'|'aborted';error:string|null;result?:{report_id?:string}|null}
+export type AssessmentProgress = {
+  reports:AssessmentReport[]; assessment_job:AssessmentJob|null; memory_job:AssessmentJob|null
+  assessment_current:boolean; memory_current:boolean
+}
 
 export type TtsInput = {text:string;emotion?:string;persona_id?:string;voice_id?:string}
 export const demoPersonaId = 'zhipu_xiaoz'

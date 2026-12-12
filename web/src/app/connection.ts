@@ -1,6 +1,6 @@
 import type {
-  AssessmentJob, AssessmentReport, Catalog, ClassroomEvent, ControlMode, CoursePlan, GroundingUpload, HomeworkPack,
-  IntakeDecision, IntakeView, LearnerBlueprint, LiveSession, LiveView, PracticePreference, PracticeProblem, Scenario, SideChatExchange,
+  AssessmentJob, AssessmentProgress, Catalog, ClassroomEvent, ControlMode, CoursePlan, GroundingUpload, HomeworkPack,
+  IntakeConfirmation, IntakeDecision, IntakeView, LearnerBlueprint, LiveSession, LiveView, PracticePreference, PracticeProblem, Scenario, SideChatExchange,
   SideChatInput, TargetDepth, TtsInput,
 } from './protocol'
 
@@ -54,6 +54,8 @@ export const startIntake = () =>
 export const getIntake = (id: string, signal?: AbortSignal) => request<IntakeView>(intakePath(id), {signal})
 export const sendIntakeMessage = (id: string, message: string) =>
   request<{view:IntakeView;decision:IntakeDecision}>(intakePath(id) + '/messages', post({message}))
+export const confirmIntake = (id: string, confirmation: IntakeConfirmation) =>
+  request<IntakeView>(intakePath(id) + '/confirm', post(confirmation))
 export const prepareIntake = (id: string, persona_id: string, scene_id: string, signal?: AbortSignal) =>
   request<{session_id:string;session:LiveSession;blueprint:LearnerBlueprint}>(intakePath(id) + '/prepare', {...post({persona_id, scene_id}), signal})
 
@@ -84,7 +86,7 @@ export const updateMode = (id: string, control_mode: ControlMode) =>
 export const abortTurn = (id: string) =>
   request<{session_id:string;aborted:boolean}>(sessionPath(id) + '/abort', post())
 export const listReports = (id: string, signal?: AbortSignal) =>
-  request<{reports:AssessmentReport[]}>(sessionPath(id) + '/reports', {signal})
+  request<AssessmentProgress>(sessionPath(id) + '/reports', {signal})
 export const assessSession = (id: string, wait = true) =>
   request<{assessment_job:AssessmentJob;memory_job:AssessmentJob}>(sessionPath(id) + '/assess?wait=' + wait, post())
 export const createSideChat = (id: string, input: SideChatInput) =>
@@ -124,6 +126,32 @@ export const getLearnerProfile = async (id: string, signal?: AbortSignal) =>
 export const patchLearnerProfile = async (id: string, patch: Partial<LearnerProfilePreferences>) =>
   (await request<{profile:LearnerProfilePreferences}>(learnerMemoryPath(id) + '/profile',
     {method:'PATCH', body:JSON.stringify(patch)})).profile
+
+export type KnowledgeLevel = 'heard_of' | 'basic' | 'working' | 'advanced'
+export type SelfReportedDomain = {domain:string; level:KnowledgeLevel; note:string}
+export type OnboardingAnswers = {
+  display_name:string; background:string; learning_goals:string[]; interests:string[]
+  personality_tags:string[]; personality_note:string; teaching_styles:string[]; teaching_note:string
+  habit_tags:string[]; habit_note:string; friction_points:string[]; knowledge:SelfReportedDomain[]
+  target_depth:TargetDepth; pace_preference:'gentle'|'balanced'|'fast'
+  preferred_control_mode:ControlMode; practice_preference:PracticePreference
+}
+export type OnboardingStatus = 'pending' | 'completed' | 'skipped'
+export type OnboardingProfile = Partial<LearnerProfilePreferences> & {
+  learning_goals?:string[]; interests?:string[]; personality_notes?:string; teaching_style_preferences?:string[]
+  learning_habits?:string[]; friction_points?:string[]; self_reported_knowledge?:SelfReportedDomain[]
+}
+const onboardingPath = (id: string) => '/api/learners/' + encodeURIComponent(id) + '/onboarding'
+export const getOnboarding = (id: string, signal?: AbortSignal) =>
+  request<{status:OnboardingStatus; profile:OnboardingProfile}>(onboardingPath(id), {signal})
+export const submitOnboarding = (id: string, answers: Partial<OnboardingAnswers>) =>
+  request<{status:OnboardingStatus; profile:OnboardingProfile}>(onboardingPath(id), post(answers))
+export const skipOnboarding = (id: string) =>
+  request<{status:OnboardingStatus}>(onboardingPath(id) + '/skip', post())
+export type ResetScope = 'memory' | 'all'
+export const resetLearnerData = (id: string, scope: ResetScope) =>
+  request<{scope:ResetScope; deleted_dirs:string[]}>(
+    '/api/learners/' + encodeURIComponent(id) + '/reset-data', post({scope, confirm:true}))
 
 /** A fetch stream can be cancelled on course switch. Reconnect from the last accepted sequence. */
 export async function readSSE(route:string, signal:AbortSignal, accept:(event:ClassroomEvent)=>void, opened?:()=>void) {

@@ -7,17 +7,19 @@ import {
 import { Modal } from '../app/dialog'
 import {
   clearAudioCache, getAudioCacheStats, getHealth, getLearnerProfile, nativeWindow,
-  patchLearnerProfile, testLlm, testTts,
+  patchLearnerProfile, resetLearnerData, testLlm, testTts,
 } from '../app/connection'
-import type { LearnerProfilePreferences } from '../app/connection'
+import type { LearnerProfilePreferences, ResetScope } from '../app/connection'
 import type { CatalogEntry } from '../app/protocol'
 import { audioEngine } from '../multimodal/audioEngine'
 import { createSpeechInput, windowsVoiceTyping } from '../multimodal/speechInput'
 import { AvatarRenderer } from '../theme/AvatarRenderer'
+import { StagePaletteChoices, type StagePalette } from '../theme/StagePalette'
 import './dashboard.css'
 
 export interface DashboardSettings {
   theme: 'light' | 'dark'
+  stage_palette: StagePalette
   font_scale: number
   default_persona_id: string
   default_scene_id: string
@@ -67,6 +69,9 @@ interface SettingsDialogProps {
   onUnlockAudio: () => void
   onSave: (patch: DashboardSettingsPatch) => Promise<void>
   onClose: () => void
+  onOpenOnboarding?: () => void
+  onProfileSaved?: () => void
+  onDataReset?: (scope: ResetScope) => void
   personas: CatalogEntry[]
   activePersonaId: string
   scenes: CatalogEntry[]
@@ -81,11 +86,11 @@ const tabs = [
 ] as const
 
 const appearanceDefaults = {
-  theme: 'light', font_scale: 1, default_persona_id: 'zhipu_xiaoz', default_scene_id: 'clean_white',
+  theme: 'light', stage_palette: 'classic', font_scale: 1, default_persona_id: 'zhipu_xiaoz', default_scene_id: 'clean_white',
   default_view_mode: 'stage', typewriter_speed: 'normal', auto_advance_speed: 'normal',
 } as const
 const primarySettings = [
-  'theme', 'font_scale', 'default_persona_id', 'default_scene_id', 'default_view_mode', 'typewriter_speed',
+  'theme', 'stage_palette', 'font_scale', 'default_persona_id', 'default_scene_id', 'default_view_mode', 'typewriter_speed',
   'auto_advance_speed', 'tts_enabled', 'sfx_enabled', 'white_noise', 'speech_muted', 'speech_volume',
 ] as const
 const voiceFields = ['minimax_base_url', 'minimax_group_id', 'minimax_tts_model', 'minimax_voice_id'] as const
@@ -255,7 +260,10 @@ function VoiceInput({ label, value, onChange, placeholder, disabled }: {
   </div>
 }
 
-export function SettingsDialog({ settings, isDemo, localServices, learnerId, onSave, onClose, onUnlockAudio, initialTab, personas, activePersonaId, scenes }: SettingsDialogProps) {
+export function SettingsDialog({ settings, isDemo, localServices, learnerId, onSave, onClose, onUnlockAudio, initialTab, personas, activePersonaId, scenes, onOpenOnboarding, onProfileSaved, onDataReset }: SettingsDialogProps) {
+  const [resetScope, setResetScope] = useState<ResetScope | null>(null)
+  const [resetting, setResetting] = useState(false)
+  const [resetError, setResetError] = useState('')
   const [tab, setTab] = useState<SettingsTab>(initialTab ?? 'appearance')
   const [edits, setEdits] = useState<Partial<MutableSettings>>({})
   const [keyEdits, setKeyEdits] = useState<Partial<Record<KeyField, KeyEdit>>>({})
@@ -528,8 +536,21 @@ export function SettingsDialog({ settings, isDemo, localServices, learnerId, onS
     }
   }
 
+  async function runReset() {
+    if (!resetScope) return
+    setResetting(true)
+    setResetError('')
+    try {
+      await resetLearnerData(learnerId, resetScope)
+      onDataReset?.(resetScope)
+    } catch (error) {
+      setResetError('清除失败：' + message(error))
+      setResetting(false)
+    }
+  }
+
   function close() {
-    if (!saving && !previewing && !clearingCache) onClose()
+    if (!saving && !previewing && !clearingCache && !resetting) onClose()
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -571,7 +592,10 @@ export function SettingsDialog({ settings, isDemo, localServices, learnerId, onS
       failures.push('设置未保存：' + message(settingsResult.reason))
     }
     if (profileResult.status === 'fulfilled') {
-      if (profileResult.value) setProfile(profileResult.value)
+      if (profileResult.value) {
+        setProfile(profileResult.value)
+        onProfileSaved?.()
+      }
       setProfileEdits({})
     } else {
       failures.push('学习偏好未保存：' + message(profileResult.reason))
@@ -620,6 +644,9 @@ export function SettingsDialog({ settings, isDemo, localServices, learnerId, onS
                 ]} onChange={value => edit('theme', value)} />
                 <SettingRange label="字体缩放" value={draft.font_scale} min={0.9} max={1.3} onChange={value => edit('font_scale', value)} />
               </Group>
+              <Group label="沉浸课堂配色">
+                <StagePaletteChoices value={draft.stage_palette} onChange={value => edit('stage_palette', value)} />
+              </Group>
               <CatalogTiles type="teacher" label="教师角色" items={personas} value={draft.default_persona_id}
                 settings={draft} onChange={value => edit('default_persona_id', value)} />
               <CatalogTiles type="scene" label="课堂背景" items={scenes} value={draft.default_scene_id}
@@ -664,6 +691,13 @@ export function SettingsDialog({ settings, isDemo, localServices, learnerId, onS
                       onChange={value => editProfile('pace_preference', value)} />
                   </div>
                   <p className="study-muted">目标为「能应用」或「深入掌握」时，默认安排至少一种练习。</p>
+                </Group>
+                <Group label="详细个人画像">
+                  <p className="study-muted">兴趣、性格、喜欢的教法、学习习惯和已有知识，会让老师的讲法更贴合你。随时可以重新填写，已填内容会自动带出。</p>
+                  <div className="study-inline">
+                    <button type="button" className="study-btn" onClick={onOpenOnboarding} disabled={!onOpenOnboarding || !!changes || saving}>填写或更新个人问卷</button>
+                  </div>
+                  {!!changes && <p className="study-muted">保存当前修改后，再打开个人问卷。</p>}
                 </Group>
               </>)}
 
@@ -823,6 +857,23 @@ export function SettingsDialog({ settings, isDemo, localServices, learnerId, onS
                   <button type="button" className="study-btn" onClick={() => void copyDataDir()}><Clipboard aria-hidden="true" />复制数据目录路径</button>
                   {copyStatus && <span className="study-muted" role="status">{copyStatus}</span>}
                 </div>
+              </Group>}
+              {!isDemo && localServices && <Group label="清除用户信息">
+                <p className="study-muted">用于清理测试环境。不会删除模型与 API 设置、角色和语音缓存。清除后会重新出现首次问答。</p>
+                <div className="study-inline">
+                  <button type="button" className="study-btn study-danger" disabled={resetting} onClick={() => setResetScope('memory')}>仅清除学习画像与记忆</button>
+                  <button type="button" className="study-btn study-danger" disabled={resetting} onClick={() => setResetScope('all')}>清除全部课程与记忆</button>
+                </div>
+                {resetScope && <div className="study-settings-note study-confirm" role="alertdialog" aria-label="确认清除">
+                  <p>{resetScope === 'memory'
+                    ? '将删除画像、知识掌握、误区、知识关联和学习习惯。已有课程保留。此操作无法撤销。'
+                    : '将删除全部课程、课堂记录、上传资料、练习、评估报告以及所有学习记忆。此操作无法撤销。'}</p>
+                  <div className="study-inline">
+                    <button type="button" className="study-btn" disabled={resetting} onClick={() => setResetScope(null)}>取消</button>
+                    <button type="button" className="study-btn study-danger" disabled={resetting} onClick={() => void runReset()}>{resetting ? '正在清除…' : '确认清除'}</button>
+                  </div>
+                </div>}
+                {resetError && <p className="study-error" role="alert">{resetError}</p>}
               </Group>}
             </>}
           </fieldset>

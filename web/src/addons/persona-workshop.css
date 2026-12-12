@@ -126,10 +126,10 @@ dialog.modal-shell:has(.persona-workshop) {
   color: var(--color-accent-ink);
 }
 .persona-workshop__roster button span,
-.persona-workshop__zip-preview span { display: grid; gap: var(--space-1); min-width: 0; }
+.persona-workshop__model-preview span { display: grid; gap: var(--space-1); min-width: 0; }
 .persona-workshop__roster button strong,
-.persona-workshop__zip-preview strong,
-.persona-workshop__zip-preview small { overflow: hidden; text-overflow: ellipsis; }
+.persona-workshop__model-preview strong,
+.persona-workshop__model-preview small { overflow: hidden; text-overflow: ellipsis; }
 .persona-workshop__roster img {
   width: 44px;
   height: 44px;
@@ -260,7 +260,7 @@ dialog.modal-shell:has(.persona-workshop) {
 .persona-workshop__prompt { display: grid; gap: var(--space-2); padding-block-start: var(--space-3); border-block-start: 1px solid var(--color-border); }
 .persona-workshop__prompt-preview { font-size: var(--text-ui-sm); }
 
-.persona-workshop__zip-preview {
+.persona-workshop__model-preview {
   display: flex;
   align-items: center;
   gap: var(--space-3);
@@ -268,7 +268,7 @@ dialog.modal-shell:has(.persona-workshop) {
   border-radius: var(--radius-md);
   background: var(--color-canvas);
 }
-.persona-workshop__zip-preview img { width: 54px; height: 68px; object-fit: contain; }
+.persona-workshop__model-preview img { width: 54px; height: 68px; object-fit: contain; }
 .persona-workshop__footer {
   grid-column: 1 / -1;
   border-block-start: 1px solid var(--color-border);

@@ -1,4 +1,5 @@
-import {useCallback, useEffect, useRef, useState, useSyncExternalStore} from 'react'
+import {useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react'
+import {stageSpeechText} from '../components/classroom/GalgameDialogBox'
 import type {DashboardSettings} from '../dashboard/SettingsDialog'
 import {audioEngine} from '../multimodal/audioEngine'
 import {classroomSfx} from '../multimodal/classroomSfx'
@@ -37,6 +38,16 @@ export function useClassroomSound(settings: DashboardSettings, roomKey: string, 
   const layout = useClassroomStore(s => s.layout)
   const beat = useClassroomStore(s => s.beats[s.at])
   const next = useClassroomStore(s => s.beats[s.at+1])
+  const spokenBeat = useMemo(() => {
+    if (!beat) return null
+    const text = stageSpeechText(beat.text, beat.role)
+    return text === beat.text ? beat : {...beat, text}
+  }, [beat])
+  const nextSpokenBeat = useMemo(() => {
+    if (!next) return null
+    const text = stageSpeechText(next.text, next.role)
+    return text === next.text ? next : {...next, text}
+  }, [next])
   const directive = useClassroomStore(s => s.stage.directive)
   const skip = useClassroomStore(s => s.skip)
   const speaking = armed && !quiet && inRoom && !paused && layout === 'stage' && !skip &&
@@ -65,8 +76,8 @@ export function useClassroomSound(settings: DashboardSettings, roomKey: string, 
     const emotion = directive.pointer ? 'point_board' : directive.emotion
     const nextCue = next?.cues.findLast(cue=>cue.type === 'stage_directive')?.payload
     const nextEmotion = nextCue ? (nextCue.pointer ? 'point_board' : nextCue.emotion) : emotion
-    audioEngine.playBeat(beat ?? null, next ?? null, personaId, emotion, nextEmotion)
-  }, [speaking, state.error, beat, next, personaId, directive, roomKey])
+    audioEngine.playBeat(spokenBeat, nextSpokenBeat, personaId, emotion, nextEmotion)
+  }, [speaking, state.error, beat, next, spokenBeat, nextSpokenBeat, personaId, directive, roomKey])
   useEffect(() => {
     if (!(armed && inRoom && !paused && settings.sfx_enabled)) return
     return useClassroomStore.subscribe((s, prev) => {
@@ -79,8 +90,8 @@ export function useClassroomSound(settings: DashboardSettings, roomKey: string, 
   }, [armed, inRoom, paused, settings.sfx_enabled])
   const error = unlockError || (speaking ? state.error : '')
   const narrating = speaking && !error
-  const voicedBeat = narrating && beat?.role === 'assistant' && !!beat.text.trim()
+  const voicedBeat = narrating && spokenBeat?.role === 'assistant' && !!spokenBeat.text.trim()
   return {unlock, armed, reset:()=>audioEngine.retry(), pause:()=>setQuiet(true), narrating, error,
-    waiting:voicedBeat && (state.beat !== beat || state.status !== 'idle'),
-    read:voicedBeat && state.beat === beat && state.completed}
+    waiting:voicedBeat && (state.beat !== spokenBeat || state.status !== 'idle'),
+    read:voicedBeat && state.beat === spokenBeat && state.completed}
 }

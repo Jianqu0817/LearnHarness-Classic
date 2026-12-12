@@ -11,7 +11,7 @@ const expressions = {
 } as const
 type Expression = keyof typeof expressions
 const expressionKeys = Object.keys(expressions) as Expression[]
-const rigLabels = { sprite: '差分立绘', layered_2d: '分层立绘', live2d: 'Live2D' } as const
+const rigLabels = { sprite: '差分立绘', layered_2d: '分层立绘', live2d: 'Live2D', inochi2d: 'Inochi2D', langcore: 'LangCore Live2D' } as const
 const imageAccept = '.png,.webp,image/png,image/webp'
 
 type Voice = { style_prompt: string; catchphrase: string; forbidden_words: string[]; minimax_voice_id: string }
@@ -20,7 +20,8 @@ type Character = {
   deletable: boolean; portrait_url: string; sprites: Record<string, string>; voice: Voice;
 }
 type Draft = { name: string; description: string; appearance: string; style: string; catchphrase: string; forbidden: string; voice: string }
-type ArchivePreview = Pick<Character, 'id' | 'name' | 'description' | 'voice'> & { portrait: string | null }
+type ModelPreview = Pick<Character, 'name' | 'description' | 'voice' | 'rig_type'> & { portrait: string | null }
+type ModelUpload = { kind: 'archive' | 'inp'; file: File; portrait?: File }
 type Catalog = { personas: Character[]; prompt_template: string }
 type ImageFile = { file: File; url: string }
 type ImageFiles = Partial<Record<Expression, ImageFile>>
@@ -29,8 +30,14 @@ const emptyDraft: Draft = { name: '', description: '', appearance: '', style: ''
 const errorText = (error: unknown) => error instanceof Error ? error.message : '操作失败，请重试。'
 const isRaster = (file: File) => /\.(png|webp)$/i.test(file.name)
 const isZip = (file: File) => /\.zip$/i.test(file.name)
+const isInp = (file: File) => /\.inp$/i.test(file.name)
 const fileSize = (bytes: number) => bytes < 1024 * 1024
   ? `${Math.ceil(bytes / 1024)} KiB` : `${(bytes / 1024 / 1024).toFixed(1)} MiB`
+
+function appendModel(form: FormData, model: ModelUpload) {
+  form.set(model.kind === 'archive' ? 'archive' : 'model', model.file)
+  if (model.portrait) form.set('portrait', model.portrait)
+}
 
 interface Props {
   onClose: () => void
@@ -45,10 +52,10 @@ export function PersonaWorkshopModal({ onClose, onCatalogChanged, onUsePersona }
   const [loadError, setLoadError] = useState('')
   const [selectedId, setSelectedId] = useState('zhipu_xiaoz')
   const [draft, setDraft] = useState(emptyDraft)
-  const [kind, setKind] = useState<'sprite' | 'live2d'>('sprite')
+  const [kind, setKind] = useState<'sprite' | ModelUpload['kind']>('sprite')
   const [imageFiles, setImageFiles] = useState<ImageFiles>({})
-  const [archive, setArchive] = useState<File>()
-  const [archivePreview, setArchivePreview] = useState<ArchivePreview>()
+  const [modelUpload, setModelUpload] = useState<ModelUpload>()
+  const [modelPreview, setModelPreview] = useState<ModelPreview>()
   const [dragging, setDragging] = useState(false)
   const [operation, setOperation] = useState<'preview' | 'import' | 'delete' | 'use'>()
   const [previewingVoice, setPreviewingVoice] = useState(false)
@@ -58,11 +65,14 @@ export function PersonaWorkshopModal({ onClose, onCatalogChanged, onUsePersona }
   const [error, setError] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
   const upload = useRef<HTMLInputElement>(null)
+  const portraitUpload = useRef<HTMLInputElement>(null)
   const images = useRef<ImageFiles>({})
   const voiceActive = useRef(false)
   const previewRequest = useRef<AbortController | null>(null)
 
   const selected = catalog?.personas.find(persona => persona.id === selectedId) ?? catalog?.personas[0]
+  const activeModel = modelUpload?.kind === kind ? modelUpload : undefined
+  const preview = activeModel ? modelPreview : undefined
   const pictureCount = Object.keys(imageFiles).length
   const displayName = draft.name.trim() || '我的教师'
   const prompt = catalog?.prompt_template
@@ -114,10 +124,10 @@ export function PersonaWorkshopModal({ onClose, onCatalogChanged, onUsePersona }
     setImageFiles(next)
   }
 
-  async function inspectZip(file: File) {
-    setKind('live2d')
-    setArchive(file)
-    setArchivePreview(undefined)
+  async function inspectModel(model: ModelUpload) {
+    setKind(model.kind)
+    setModelUpload(model)
+    setModelPreview(undefined)
     setError('')
     setNotice('')
     const controller = new AbortController()
@@ -125,12 +135,12 @@ export function PersonaWorkshopModal({ onClose, onCatalogChanged, onUsePersona }
     previewRequest.current = controller
     setOperation('preview')
     const form = new FormData()
-    form.set('archive', file)
+    appendModel(form, model)
     try {
-      const preview = await request<ArchivePreview>(workshop + '/preview', {
+      const preview = await request<ModelPreview>(workshop + '/preview', {
         method: 'POST', body: form, signal: controller.signal,
       })
-      if (!controller.signal.aborted) setArchivePreview(preview)
+      if (!controller.signal.aborted) setModelPreview(preview)
     } catch (reason) {
       if (!controller.signal.aborted) setError(errorText(reason))
     } finally {
@@ -141,11 +151,20 @@ export function PersonaWorkshopModal({ onClose, onCatalogChanged, onUsePersona }
   function acceptFiles(files: File[]) {
     if (!files.length) return
     if (files.length === 1 && isZip(files[0])) {
-      void inspectZip(files[0])
+      void inspectModel({ kind: 'archive', file: files[0] })
+      return
+    }
+    const inp = files.find(isInp)
+    if (inp && (files.length === 1 || (files.length === 2 && files.some(isRaster)))) {
+      void inspectModel({ kind: 'inp', file: inp, portrait: files.find(isRaster) })
+      return
+    }
+    if (kind === 'inp' && activeModel && files.length === 1 && isRaster(files[0])) {
+      void inspectModel({ ...activeModel, portrait: files[0] })
       return
     }
     if (files.some(file => !isRaster(file)) || files.length > expressionKeys.length) {
-      setError('请放入最多六张 PNG / WebP，或一份 Live2D ZIP。')
+      setError('请放入 PNG / WebP 差分图、一份 .inp 模型（可带一张静态图）或一份角色 ZIP。')
       return
     }
     setKind('sprite')
@@ -228,8 +247,8 @@ export function PersonaWorkshopModal({ onClose, onCatalogChanged, onUsePersona }
     }
     const overrides = Object.fromEntries(Object.entries(metadata).filter(([, value]) => value.length > 0))
     form.set('metadata', JSON.stringify(overrides))
-    if (kind === 'live2d' && archive) {
-      form.set('archive', archive)
+    if (activeModel) {
+      appendModel(form, activeModel)
     } else {
       for (const [key, item] of Object.entries(images.current)) form.set(key, item.file)
     }
@@ -241,8 +260,8 @@ export function PersonaWorkshopModal({ onClose, onCatalogChanged, onUsePersona }
       setNotice(`「${persona.name}」已添加到角色库。`)
       setDraft(emptyDraft)
       setCopied(false)
-      setArchive(undefined)
-      setArchivePreview(undefined)
+      setModelUpload(undefined)
+      setModelPreview(undefined)
       setPictures({})
       setKind('sprite')
       await onCatalogChanged()
@@ -351,36 +370,37 @@ export function PersonaWorkshopModal({ onClose, onCatalogChanged, onUsePersona }
         <fieldset disabled={Boolean(operation)}>
           <legend>角色与声音</legend>
           <label>角色名称<input required={kind === 'sprite'} value={draft.name} maxLength={60}
-            placeholder={archivePreview?.name ?? '例如：夏老师'} onChange={event => edit('name', event.target.value)} /></label>
+            placeholder={preview?.name ?? '例如：夏老师'} onChange={event => edit('name', event.target.value)} /></label>
           <label>一句话简介<input value={draft.description} maxLength={300}
-            placeholder={archivePreview?.description || '例如：喜欢从一个小例子讲起'} onChange={event => edit('description', event.target.value)} /></label>
+            placeholder={preview?.description || '例如：喜欢从一个小例子讲起'} onChange={event => edit('description', event.target.value)} /></label>
           <label>角色设定<textarea rows={3} value={draft.style} maxLength={2500}
-            placeholder={archivePreview?.voice.style_prompt || '设定老师的性格、称呼与说话方式'} onChange={event => edit('style', event.target.value)} /></label>
+            placeholder={preview?.voice.style_prompt || '设定老师的性格、称呼与说话方式'} onChange={event => edit('style', event.target.value)} /></label>
           <div className="persona-workshop__paired">
-            <label>口头禅<input value={draft.catchphrase} maxLength={250} placeholder={archivePreview?.voice.catchphrase}
+            <label>口头禅<input value={draft.catchphrase} maxLength={250} placeholder={preview?.voice.catchphrase}
               onChange={event => edit('catchphrase', event.target.value)} /></label>
-            <label>禁用词<input value={draft.forbidden} placeholder={archivePreview?.voice.forbidden_words.join('、') || '用逗号分隔'}
+            <label>禁用词<input value={draft.forbidden} placeholder={preview?.voice.forbidden_words.join('、') || '用逗号分隔'}
               onChange={event => edit('forbidden', event.target.value)} /></label>
           </div>
           <label htmlFor="persona-workshop-voice">MiniMax 音色 ID（选填）</label>
           <div className="persona-workshop__voice">
-            <input id="persona-workshop-voice" value={draft.voice} maxLength={150} placeholder={archivePreview?.voice.minimax_voice_id || '留空使用默认音色'}
+            <input id="persona-workshop-voice" value={draft.voice} maxLength={150} placeholder={preview?.voice.minimax_voice_id || '留空使用默认音色'}
               onChange={event => edit('voice', event.target.value)} />
-            <button type="button" disabled={!(draft.voice.trim() || archivePreview?.voice.minimax_voice_id) || previewingVoice}
-              onClick={() => void playVoice(draft.voice.trim() || archivePreview?.voice.minimax_voice_id || '', draft.name.trim() || archivePreview?.name || displayName)}>
+            <button type="button" disabled={!(draft.voice.trim() || preview?.voice.minimax_voice_id) || previewingVoice}
+              onClick={() => void playVoice(draft.voice.trim() || preview?.voice.minimax_voice_id || '', draft.name.trim() || preview?.name || displayName)}>
               <Volume2 size={16} />{previewingVoice ? '试听中…' : '试听'}
             </button>
           </div>
-          {kind === 'live2d' && archivePreview && <p className="persona-workshop__hint">留空的设定沿用角色包。</p>}
+          {kind === 'archive' && preview && <p className="persona-workshop__hint">留空的设定沿用角色包。</p>}
         </fieldset>
         <fieldset disabled={Boolean(operation)}>
           <legend>立绘素材</legend>
           <div className="persona-workshop__rig" aria-label="立绘格式">
-            <button type="button" aria-pressed={kind === 'sprite'} onClick={() => { setKind('sprite'); setError('') }}>六张差分</button>
-            <button type="button" aria-pressed={kind === 'live2d'} onClick={() => { setKind('live2d'); setError('') }}>Live2D ZIP</button>
+            <button type="button" aria-pressed={kind === 'sprite'} onClick={() => { setKind('sprite'); setError(''); setNotice('') }}>六张差分</button>
+            <button type="button" aria-pressed={kind === 'inp'} onClick={() => { setKind('inp'); setError(''); setNotice('') }}>Inochi2D .inp</button>
+            <button type="button" aria-pressed={kind === 'archive'} onClick={() => { setKind('archive'); setError(''); setNotice('') }}>角色 ZIP</button>
           </div>
           <input ref={upload} className="persona-workshop__sr" type="file" tabIndex={-1} aria-hidden="true"
-            accept={kind === 'live2d' ? '.zip,application/zip' : imageAccept} multiple={kind === 'sprite'}
+            accept={kind === 'archive' ? '.zip,application/zip' : kind === 'inp' ? '.inp' : imageAccept} multiple={kind === 'sprite'}
             onChange={event => { acceptFiles(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = '' }} />
           <button className="persona-workshop__drop" type="button" data-dragging={dragging}
             onClick={() => upload.current?.click()}
@@ -391,12 +411,14 @@ export function PersonaWorkshopModal({ onClose, onCatalogChanged, onUsePersona }
               setDragging(false)
               if (!operation) acceptFiles(Array.from(event.dataTransfer.files))
             }}>
-            {kind === 'live2d' ? <FileArchive size={22} /> : <Upload size={22} />}
-            <strong>{operation === 'preview' ? '正在校验角色包…' : kind === 'live2d'
-              ? archive?.name ?? '拖入 Live2D ZIP，或选择文件'
-              : '拖入六张立绘，或选择文件'}</strong>
-            <small>{kind === 'live2d' ? archive ? `${fileSize(archive.size)} · 点击更换` : '角色包需包含 character.json 和待机图'
-              : 'PNG / WebP · 按文件名匹配表情'}</small>
+            {kind === 'archive' ? <FileArchive size={22} /> : <Upload size={22} />}
+            <strong>{operation === 'preview' ? '正在检查素材…' : activeModel?.file.name ?? {
+              archive: '拖入角色 ZIP，或选择文件', inp: '拖入 .inp 模型，或选择文件', sprite: '拖入六张立绘，或选择文件',
+            }[kind]}</strong>
+            <small>{activeModel ? `${fileSize(activeModel.file.size)} · 点击更换` : {
+              archive: 'Inochi2D / Live2D · 含 character.json 和待机图',
+              inp: 'Inochi Creator 0.8 导出（INP1）', sprite: 'PNG / WebP · 按文件名匹配表情',
+            }[kind]}</small>
           </button>
           {kind === 'sprite' ? <>
             <div className="persona-workshop__expressions">
@@ -424,15 +446,29 @@ export function PersonaWorkshopModal({ onClose, onCatalogChanged, onUsePersona }
               </div>
               {showPrompt && <textarea className="persona-workshop__prompt-preview" rows={9} readOnly value={prompt} aria-label="生图提示词" />}
             </div>
-          </> : archivePreview && <div className="persona-workshop__zip-preview">
-            {archivePreview.portrait && <img src={archivePreview.portrait} alt="" />}
-            <span><strong>{archivePreview.name}</strong><small>{archivePreview.id} · 已通过包结构校验</small></span>
+          </> : preview && <div className="persona-workshop__model-preview">
+            {preview.portrait && <img src={preview.portrait} alt="" />}
+            <span><strong>{preview.name}</strong><small>{rigLabels[preview.rig_type]} · {preview.portrait ? '静态预览' : '素材已通过检查'}</small></span>
           </div>}
+          {kind === 'inp' && activeModel && <>
+            <input ref={portraitUpload} className="persona-workshop__sr" type="file" accept={imageAccept} tabIndex={-1} aria-hidden="true"
+              onChange={event => {
+                const file = event.currentTarget.files?.[0]
+                if (file) void inspectModel({ ...activeModel, portrait: file })
+                event.currentTarget.value = ''
+              }} />
+            <div className="persona-workshop__actions">
+              <button type="button" onClick={() => portraitUpload.current?.click()}><ImagePlus size={16} />
+                {activeModel.portrait ? '更换静态图' : '选择静态图（选填）'}</button>
+              {activeModel.portrait && <button type="button" onClick={() => void inspectModel({ ...activeModel, portrait: undefined })}>移除</button>}
+            </div>
+            <small>{activeModel.portrait?.name ?? '静态图用于角色库，动画不可用时也会显示。'}</small>
+          </>}
         </fieldset>
         <footer className="persona-workshop__footer">
           <small>角色与立绘保存在本机。</small>
-          <button type="submit" className="persona-workshop__primary" disabled={Boolean(operation) || (kind === 'live2d'
-            ? !archivePreview : pictureCount !== expressionKeys.length || !draft.name.trim())}>
+          <button type="submit" className="persona-workshop__primary" disabled={Boolean(operation) || (kind === 'sprite'
+            ? pictureCount !== expressionKeys.length || !draft.name.trim() : !preview)}>
             {operation === 'import' ? '正在导入…' : '导入角色'}
           </button>
         </footer>

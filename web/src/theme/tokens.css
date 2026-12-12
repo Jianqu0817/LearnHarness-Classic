@@ -195,3 +195,27 @@
   --paper-chart-quaternary: #e1abbe;
   --paper-chart-quinary: #afba73;
 }
+:root {
+  --vn-glass-bg: rgb(18 22 28 / 72%);
+  --vn-glass-bg-soft: rgb(18 22 28 / 56%);
+  --vn-glass-border: rgb(255 248 235 / 16%);
+  --vn-glass-highlight: rgb(255 255 255 / 12%);
+  --vn-glass-ink: #F8F6F0;
+  --vn-glass-muted: rgb(248 246 240 / 78%);
+  --desk-paper-bg: #FAF9F5;
+  --desk-paper-subtle: #F2EFE7;
+  --desk-paper-ink: #1C2026;
+  --desk-paper-muted: #5C6573;
+  --desk-paper-border: rgb(28 32 38 / 10%);
+  --desk-gap: clamp(16px, 1.8vw, 24px);
+  --camera-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --camera-dur: 380ms;
+}
+
+[data-theme="dark"] {
+  --desk-paper-bg: #181C23;
+  --desk-paper-subtle: #202630;
+  --desk-paper-ink: #EAECEF;
+  --desk-paper-muted: #98A3B5;
+  --desk-paper-border: rgb(234 236 239 / 11%);
+}

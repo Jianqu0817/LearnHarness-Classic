@@ -1,0 +1,1111 @@
+{
+  "schema": 2,
+  "modelName": "nemuri-sleepy-wolf-maid-nb3-2k",
+  "version": "3.0.4-learnharness-upper-lash",
+  "canvasWidth": 1728,
+  "canvasHeight": 2304,
+  "headPivot": [
+    861.19,
+    405.11
+  ],
+  "neckPivot": [
+    861.19,
+    443.08
+  ],
+  "eyeLCenter": [
+    914.37,
+    305.07
+  ],
+  "eyeRCenter": [
+    812.31,
+    307.77
+  ],
+  "mouthCenter": [
+    864.6,
+    368.9
+  ],
+  "bust": {
+    "left": [
+      922,
+      650
+    ],
+    "right": [
+      800,
+      650
+    ],
+    "radius": [
+      76,
+      84
+    ],
+    "amount": 0.72
+  },
+  "parts": [
+    {
+      "id": "whale_tail",
+      "name": "Wolf Tail",
+      "nameZh": "蓬松狼尾",
+      "group": "accessory",
+      "zIndex": 0,
+      "pivot": [
+        1090,
+        1080
+      ],
+      "meshCols": 16,
+      "meshRows": 14,
+      "src": "./characters/nemuri/parts/whale_tail.png",
+      "bounds": {
+        "x": 1059,
+        "y": 1018,
+        "w": 419,
+        "h": 807
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "back_hair",
+      "name": "Back Hair",
+      "nameZh": "长卷背发",
+      "group": "hair",
+      "zIndex": 1,
+      "pivot": [
+        861.19,
+        415
+      ],
+      "meshCols": 16,
+      "meshRows": 14,
+      "src": "./characters/nemuri/parts/back_hair.png",
+      "bounds": {
+        "x": 326,
+        "y": 80,
+        "w": 1086,
+        "h": 1218
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "arm_R",
+      "name": "Right Arm & Sleeve",
+      "nameZh": "右手臂与泡泡袖",
+      "group": "body",
+      "zIndex": 2,
+      "pivot": [
+        716,
+        540
+      ],
+      "meshCols": 10,
+      "meshRows": 14,
+      "src": "./characters/nemuri/parts/arm_R.png",
+      "bounds": {
+        "x": 378,
+        "y": 463,
+        "w": 391,
+        "h": 732
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "arm_L",
+      "name": "Left Arm & Sleeve",
+      "nameZh": "左手臂与泡泡袖",
+      "group": "body",
+      "zIndex": 3,
+      "pivot": [
+        1006,
+        540
+      ],
+      "meshCols": 10,
+      "meshRows": 14,
+      "src": "./characters/nemuri/parts/arm_L.png",
+      "bounds": {
+        "x": 962,
+        "y": 462,
+        "w": 389,
+        "h": 733
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "body_inner",
+      "name": "Body, Neck & Boots",
+      "nameZh": "躯干、延伸颈与靴子",
+      "group": "body",
+      "zIndex": 4,
+      "pivot": [
+        861.19,
+        860
+      ],
+      "meshCols": 16,
+      "meshRows": 36,
+      "src": "./characters/nemuri/parts/body_inner.png",
+      "bounds": {
+        "x": 454,
+        "y": 349,
+        "w": 823,
+        "h": 1912
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "neck_shadow",
+      "name": "Neck Shadow",
+      "nameZh": "颈部动态阴影",
+      "group": "body",
+      "zIndex": 5,
+      "pivot": [
+        861.19,
+        418
+      ],
+      "meshCols": 6,
+      "meshRows": 4,
+      "src": "./characters/nemuri/parts/neck_shadow.png",
+      "bounds": {
+        "x": 822,
+        "y": 385,
+        "w": 79,
+        "h": 67
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "body_inner"
+    },
+    {
+      "id": "skirt_pleated",
+      "name": "Gothic Layered Skirt",
+      "nameZh": "多层哥特裙摆",
+      "group": "body",
+      "zIndex": 6,
+      "pivot": [
+        861.19,
+        825
+      ],
+      "meshCols": 16,
+      "meshRows": 14,
+      "src": "./characters/nemuri/parts/skirt_pleated.png",
+      "bounds": {
+        "x": 287,
+        "y": 804,
+        "w": 1085,
+        "h": 1146
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "jacket_torso",
+      "name": "Blouse & Corset",
+      "nameZh": "花边衬衫与束腰",
+      "group": "body",
+      "zIndex": 7,
+      "pivot": [
+        861.19,
+        690
+      ],
+      "meshCols": 14,
+      "meshRows": 12,
+      "src": "./characters/nemuri/parts/jacket_torso.png",
+      "bounds": {
+        "x": 669,
+        "y": 440,
+        "w": 398,
+        "h": 436
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hip_pouch_ribbon_L",
+      "name": "Waist Z-Bow & Black Strap",
+      "nameZh": "腰间Z字蝴蝶结与长黑飘带",
+      "group": "accessory",
+      "zIndex": 8,
+      "pivot": [
+        1002,
+        932
+      ],
+      "meshCols": 8,
+      "meshRows": 16,
+      "src": "./characters/nemuri/parts/hip_pouch_ribbon_L.png",
+      "bounds": {
+        "x": 894,
+        "y": 877,
+        "w": 182,
+        "h": 890
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "waist_ribbon",
+      "name": "Waist Blue Diamond Charm",
+      "nameZh": "腰链蓝色菱形吊坠",
+      "group": "accessory",
+      "zIndex": 9,
+      "pivot": [
+        940,
+        868
+      ],
+      "meshCols": 6,
+      "meshRows": 12,
+      "src": "./characters/nemuri/parts/waist_ribbon.png",
+      "bounds": {
+        "x": 907,
+        "y": 830,
+        "w": 65,
+        "h": 265
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "cat_ear_R",
+      "name": "Right Wolf Ear",
+      "nameZh": "右狼耳",
+      "group": "accessory",
+      "zIndex": 10,
+      "pivot": [
+        736.03,
+        170.97
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/nemuri/parts/cat_ear_R.png",
+      "bounds": {
+        "x": 523,
+        "y": 97,
+        "w": 272,
+        "h": 164
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "cat_ear_L",
+      "name": "Left Wolf Ear",
+      "nameZh": "左狼耳",
+      "group": "accessory",
+      "zIndex": 11,
+      "pivot": [
+        986.34,
+        170.97
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/nemuri/parts/cat_ear_L.png",
+      "bounds": {
+        "x": 933,
+        "y": 97,
+        "w": 270,
+        "h": 163
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "ear_R",
+      "name": "Right Ear",
+      "nameZh": "右耳",
+      "group": "head",
+      "zIndex": 12,
+      "pivot": [
+        752.91,
+        304.57
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "./characters/nemuri/parts/ear_R.png",
+      "bounds": {
+        "x": 738,
+        "y": 285,
+        "w": 15,
+        "h": 45
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "ear_L",
+      "name": "Left Ear",
+      "nameZh": "左耳",
+      "group": "head",
+      "zIndex": 13,
+      "pivot": [
+        969.47,
+        304.57
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "./characters/nemuri/parts/ear_L.png",
+      "bounds": {
+        "x": 970,
+        "y": 285,
+        "w": 15,
+        "h": 45
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "face_base",
+      "name": "Face Base",
+      "nameZh": "面部底图",
+      "group": "head",
+      "zIndex": 14,
+      "pivot": [
+        861.19,
+        294.02
+      ],
+      "meshCols": 14,
+      "meshRows": 14,
+      "src": "./characters/nemuri/parts/face_base.png",
+      "bounds": {
+        "x": 754,
+        "y": 134,
+        "w": 217,
+        "h": 284
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "nose",
+      "name": "Nose",
+      "nameZh": "鼻尖",
+      "group": "face",
+      "zIndex": 15,
+      "pivot": [
+        863.4,
+        344
+      ],
+      "meshCols": 2,
+      "meshRows": 2,
+      "src": "./characters/nemuri/parts/nose-reference.png",
+      "bounds": {
+        "x": 858.6,
+        "y": 339,
+        "w": 10.2,
+        "h": 9.6
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_R_sclera",
+      "name": "Right Sclera",
+      "nameZh": "右眼白",
+      "group": "face",
+      "zIndex": 16,
+      "pivot": [
+        812.31,
+        307.77
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/nemuri/parts/eye_R_sclera.png",
+      "bounds": {
+        "x": 782.45,
+        "y": 291.2,
+        "w": 55,
+        "h": 38
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_L_sclera",
+      "name": "Left Sclera",
+      "nameZh": "左眼白",
+      "group": "face",
+      "zIndex": 17,
+      "pivot": [
+        914.37,
+        305.07
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/nemuri/parts/eye_L_sclera.png",
+      "bounds": {
+        "x": 890.15,
+        "y": 288.5,
+        "w": 55,
+        "h": 38
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_R_iris",
+      "name": "Right Iris",
+      "nameZh": "右虹膜",
+      "group": "face",
+      "zIndex": 18,
+      "pivot": [
+        812.31,
+        307.77
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/nemuri/parts/eye_R_iris.png",
+      "bounds": {
+        "x": 789.45,
+        "y": 286.2,
+        "w": 47,
+        "h": 47
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "eye_R_sclera"
+    },
+    {
+      "id": "eye_L_iris",
+      "name": "Left Iris",
+      "nameZh": "左虹膜",
+      "group": "face",
+      "zIndex": 19,
+      "pivot": [
+        914.37,
+        305.07
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/nemuri/parts/eye_L_iris.png",
+      "bounds": {
+        "x": 891.15,
+        "y": 283.5,
+        "w": 47,
+        "h": 47
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "eye_L_sclera"
+    },
+    {
+      "id": "eye_R_highlight_sub",
+      "name": "Right Sub Highlight",
+      "nameZh": "右眼辅高光",
+      "group": "face",
+      "zIndex": 20,
+      "pivot": [
+        809.86,
+        304.57
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "./characters/nemuri/parts/eye_R_highlight_sub.png",
+      "bounds": {
+        "x": 862,
+        "y": 574,
+        "w": 5,
+        "h": 5
+      },
+      "visible": false,
+      "opacity": 0,
+      "clipBy": "eye_R_sclera"
+    },
+    {
+      "id": "eye_L_highlight_sub",
+      "name": "Left Sub Highlight",
+      "nameZh": "左眼辅高光",
+      "group": "face",
+      "zIndex": 21,
+      "pivot": [
+        913.22,
+        304.57
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "./characters/nemuri/parts/eye_L_highlight_sub.png",
+      "bounds": {
+        "x": 862,
+        "y": 574,
+        "w": 5,
+        "h": 5
+      },
+      "visible": false,
+      "opacity": 0,
+      "clipBy": "eye_L_sclera"
+    },
+    {
+      "id": "eye_R_highlight_main",
+      "name": "Right Main Highlight",
+      "nameZh": "右眼主高光",
+      "group": "face",
+      "zIndex": 22,
+      "pivot": [
+        809.86,
+        304.57
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "./characters/nemuri/parts/eye_R_highlight_main.png",
+      "bounds": {
+        "x": 862,
+        "y": 574,
+        "w": 5,
+        "h": 5
+      },
+      "visible": false,
+      "opacity": 0,
+      "clipBy": "eye_R_sclera"
+    },
+    {
+      "id": "eye_L_highlight_main",
+      "name": "Left Main Highlight",
+      "nameZh": "左眼主高光",
+      "group": "face",
+      "zIndex": 23,
+      "pivot": [
+        913.22,
+        304.57
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "./characters/nemuri/parts/eye_L_highlight_main.png",
+      "bounds": {
+        "x": 862,
+        "y": 574,
+        "w": 5,
+        "h": 5
+      },
+      "visible": false,
+      "opacity": 0,
+      "clipBy": "eye_L_sclera"
+    },
+    {
+      "id": "eye_R_starry",
+      "name": "Right Starry Overlay",
+      "nameZh": "右眼星光",
+      "group": "face",
+      "zIndex": 24,
+      "pivot": [
+        812.31,
+        307.77
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "./characters/nemuri/parts/eye_R_starry.png",
+      "bounds": {
+        "x": 788.45,
+        "y": 287.2,
+        "w": 48,
+        "h": 45
+      },
+      "visible": true,
+      "opacity": 0,
+      "clipBy": "eye_R_sclera"
+    },
+    {
+      "id": "eye_L_starry",
+      "name": "Left Starry Overlay",
+      "nameZh": "左眼星光",
+      "group": "face",
+      "zIndex": 25,
+      "pivot": [
+        914.37,
+        305.07
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "./characters/nemuri/parts/eye_L_starry.png",
+      "bounds": {
+        "x": 891.15,
+        "y": 284.5,
+        "w": 47,
+        "h": 45
+      },
+      "visible": true,
+      "opacity": 0,
+      "clipBy": "eye_L_sclera"
+    },
+    {
+      "id": "eye_R_lashes_lower",
+      "name": "Right Lower Lashes",
+      "nameZh": "右下睫毛",
+      "group": "face",
+      "zIndex": 26,
+      "pivot": [
+        809.5,
+        323.94
+      ],
+      "meshCols": 6,
+      "meshRows": 2,
+      "src": "./characters/nemuri/parts/eye_R_lashes_lower.png",
+      "bounds": {
+        "x": 785.45,
+        "y": 317.2,
+        "w": 49,
+        "h": 15
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_L_lashes_lower",
+      "name": "Left Lower Lashes",
+      "nameZh": "左下睫毛",
+      "group": "face",
+      "zIndex": 27,
+      "pivot": [
+        917.18,
+        321.24
+      ],
+      "meshCols": 6,
+      "meshRows": 2,
+      "src": "./characters/nemuri/parts/eye_L_lashes_lower.png",
+      "bounds": {
+        "x": 893.15,
+        "y": 314.5,
+        "w": 49,
+        "h": 15
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_R_lashes_upper",
+      "name": "Right Upper Lashes",
+      "nameZh": "右上睫毛",
+      "group": "face",
+      "zIndex": 28,
+      "pivot": [
+        806.68,
+        290.89
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/nemuri/parts/eye_R_lashes_upper.png",
+      "bounds": {
+        "x": 767.45,
+        "y": 281.2,
+        "w": 77,
+        "h": 36
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_L_lashes_upper",
+      "name": "Left Upper Lashes",
+      "nameZh": "左上睫毛",
+      "group": "face",
+      "zIndex": 29,
+      "pivot": [
+        919.99,
+        288.19
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/nemuri/parts/eye_L_lashes_upper.png",
+      "bounds": {
+        "x": 882.15,
+        "y": 278.5,
+        "w": 78,
+        "h": 36
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_R_crease",
+      "name": "Right Eyelid Crease",
+      "nameZh": "右双眼皮褶",
+      "group": "face",
+      "zIndex": 30,
+      "pivot": [
+        806.68,
+        283.86
+      ],
+      "meshCols": 6,
+      "meshRows": 2,
+      "src": "./characters/nemuri/parts/eye_R_crease.png",
+      "bounds": {
+        "x": 782.45,
+        "y": 278.2,
+        "w": 49,
+        "h": 15
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_L_crease",
+      "name": "Left Eyelid Crease",
+      "nameZh": "左双眼皮褶",
+      "group": "face",
+      "zIndex": 31,
+      "pivot": [
+        919.99,
+        281.16
+      ],
+      "meshCols": 6,
+      "meshRows": 2,
+      "src": "./characters/nemuri/parts/eye_L_crease.png",
+      "bounds": {
+        "x": 896.15,
+        "y": 275.5,
+        "w": 49,
+        "h": 15
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_R_closed",
+      "name": "Right Closed Eye",
+      "nameZh": "右闭眼弧线",
+      "group": "face",
+      "zIndex": 32,
+      "pivot": [
+        812.31,
+        307.77
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/nemuri/parts/eye_R_closed-aligned.png",
+      "bounds": {
+        "x": 776.15,
+        "y": 283.7,
+        "w": 76,
+        "h": 41
+      },
+      "visible": true,
+      "opacity": 0
+    },
+    {
+      "id": "eye_L_closed",
+      "name": "Left Closed Eye",
+      "nameZh": "左闭眼弧线",
+      "group": "face",
+      "zIndex": 33,
+      "pivot": [
+        914.37,
+        305.07
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/nemuri/parts/eye_L_closed-aligned.png",
+      "bounds": {
+        "x": 873.25,
+        "y": 285,
+        "w": 74,
+        "h": 43
+      },
+      "visible": true,
+      "opacity": 0
+    },
+    {
+      "id": "mouth_cavity",
+      "name": "Mouth Cavity",
+      "nameZh": "口腔内壁",
+      "group": "face",
+      "zIndex": 34,
+      "pivot": [
+        864.6,
+        368.9
+      ],
+      "meshCols": 8,
+      "meshRows": 6,
+      "src": "./characters/nemuri/parts/mouth_cavity-aligned.png",
+      "bounds": {
+        "x": 833.6,
+        "y": 356.54,
+        "w": 62,
+        "h": 42
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "mouth_tongue",
+      "name": "Tongue",
+      "nameZh": "舌头",
+      "group": "face",
+      "zIndex": 35,
+      "pivot": [
+        864.6,
+        378.9
+      ],
+      "meshCols": 6,
+      "meshRows": 4,
+      "src": "./characters/nemuri/parts/mouth_tongue.png",
+      "bounds": {
+        "x": 845.71,
+        "y": 363.54,
+        "w": 38,
+        "h": 27
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "mouth_cavity"
+    },
+    {
+      "id": "mouth_teeth",
+      "name": "Upper Teeth",
+      "nameZh": "上排牙齿",
+      "group": "face",
+      "zIndex": 36,
+      "pivot": [
+        864.6,
+        362.9
+      ],
+      "meshCols": 6,
+      "meshRows": 2,
+      "src": "./characters/nemuri/parts/mouth_teeth.png",
+      "bounds": {
+        "x": 845.71,
+        "y": 351.54,
+        "w": 38,
+        "h": 17
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "mouth_cavity"
+    },
+    {
+      "id": "mouth_lip_open",
+      "name": "Open Lips",
+      "nameZh": "张嘴唇线",
+      "group": "face",
+      "zIndex": 37,
+      "pivot": [
+        864.6,
+        368.9
+      ],
+      "meshCols": 8,
+      "meshRows": 6,
+      "src": "./characters/nemuri/parts/mouth_lip_open-aligned.png",
+      "bounds": {
+        "x": 833.6,
+        "y": 356.54,
+        "w": 62,
+        "h": 42
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "mouth_pout",
+      "name": "Pout Mouth",
+      "nameZh": "嘟嘴口型",
+      "group": "face",
+      "zIndex": 38,
+      "pivot": [
+        864.6,
+        368.9
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/nemuri/parts/mouth_pout.png",
+      "bounds": {
+        "x": 854.6,
+        "y": 360.54,
+        "w": 20,
+        "h": 19
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "mouth_closed",
+      "name": "Closed Smile",
+      "nameZh": "闭嘴微笑",
+      "group": "face",
+      "zIndex": 39,
+      "pivot": [
+        864.6,
+        368.9
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/nemuri/parts/mouth-closed-reference.png",
+      "bounds": {
+        "x": 844.8,
+        "y": 363.6,
+        "w": 40.2,
+        "h": 13.2
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "brow_R",
+      "name": "Right Eyebrow",
+      "nameZh": "右眉",
+      "group": "face",
+      "zIndex": 40,
+      "pivot": [
+        804.85,
+        260.67
+      ],
+      "meshCols": 8,
+      "meshRows": 2,
+      "src": "./characters/nemuri/parts/brow_R.png",
+      "bounds": {
+        "x": 775.1,
+        "y": 253.4,
+        "w": 59,
+        "h": 20
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "brow_L",
+      "name": "Left Eyebrow",
+      "nameZh": "左眉",
+      "group": "face",
+      "zIndex": 41,
+      "pivot": [
+        914.43,
+        254.76
+      ],
+      "meshCols": 8,
+      "meshRows": 2,
+      "src": "./characters/nemuri/parts/brow_L.png",
+      "bounds": {
+        "x": 885.4,
+        "y": 250.3,
+        "w": 59,
+        "h": 20
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hair_side_R",
+      "name": "Right Framing Lock",
+      "nameZh": "右侧鬓发",
+      "group": "hair",
+      "zIndex": 42,
+      "pivot": [
+        765,
+        310
+      ],
+      "meshCols": 10,
+      "meshRows": 14,
+      "src": "./characters/nemuri/parts/hair_side_R.png",
+      "bounds": {
+        "x": 718,
+        "y": 286,
+        "w": 83,
+        "h": 498
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hair_side_L",
+      "name": "Left Framing Lock",
+      "nameZh": "左侧鬓发",
+      "group": "hair",
+      "zIndex": 43,
+      "pivot": [
+        962,
+        310
+      ],
+      "meshCols": 10,
+      "meshRows": 14,
+      "src": "./characters/nemuri/parts/hair_side_L.png",
+      "bounds": {
+        "x": 927,
+        "y": 286,
+        "w": 83,
+        "h": 498
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hair_bangs",
+      "name": "Front Bangs",
+      "nameZh": "前刘海",
+      "group": "hair",
+      "zIndex": 44,
+      "pivot": [
+        861.19,
+        142.85
+      ],
+      "meshCols": 14,
+      "meshRows": 12,
+      "src": "./characters/nemuri/parts/hair_bangs.png",
+      "bounds": {
+        "x": 660,
+        "y": 82,
+        "w": 386,
+        "h": 347
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "maid_headdress",
+      "name": "Sleep Mask Headdress",
+      "nameZh": "蕾丝眼罩头饰",
+      "group": "accessory",
+      "zIndex": 45,
+      "pivot": [
+        861.19,
+        135.82
+      ],
+      "meshCols": 10,
+      "meshRows": 6,
+      "src": "./characters/nemuri/parts/maid_headdress.png",
+      "bounds": {
+        "x": 708,
+        "y": 45,
+        "w": 304,
+        "h": 179
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hair_side_L_bells",
+      "name": "Dangling Twin Silver Bells",
+      "nameZh": "动态双银铃挂件",
+      "group": "accessory",
+      "zIndex": 46,
+      "pivot": [
+        994.78,
+        249.02
+      ],
+      "meshCols": 6,
+      "meshRows": 12,
+      "src": "./characters/nemuri/parts/hair_side_L_bells.png",
+      "bounds": {
+        "x": 959,
+        "y": 240,
+        "w": 96,
+        "h": 207
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "bow_head_L",
+      "name": "Head Z-Badge & Bow",
+      "nameZh": "头饰Z字蝴蝶结",
+      "group": "accessory",
+      "zIndex": 47,
+      "pivot": [
+        992.67,
+        195.58
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/nemuri/parts/bow_head_L.png",
+      "bounds": {
+        "x": 947,
+        "y": 156,
+        "w": 137,
+        "h": 243
+      },
+      "visible": true,
+      "opacity": 1
+    }
+  ]
+}

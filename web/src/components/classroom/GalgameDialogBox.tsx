@@ -4,7 +4,7 @@ import { ArrowRight, ChevronDown, ChevronUp, Lightbulb, MessageSquareText, Pause
 import { useClassroomStore } from "../../app/classroomStore";
 import type { ToolStatus } from "../../app/protocol";
 import { MarkdownText } from "../MarkdownText";
-import { mathTypewriterUnits } from "../markdownMath";
+import { mathSafeSpeechCut, mathTypewriterUnits } from "../markdownMath";
 import { Transcript } from "./Transcript";
 import { DIALOG_SIZE_STORAGE_KEY, dialogHeightForRatio, dialogRatioForHeight, dialogScalesForRatio,
   parseDialogRatio, stepDialogRatio } from "./dialogResize";
@@ -37,6 +37,7 @@ type GalgameDialogProps = ClassroomActions & {
   voiceRead: boolean;
   voiceFailed: boolean;
   onVoice: () => void;
+  onSilentSpeech: (active: boolean) => void;
 };
 
 export type ClassroomTiming = {
@@ -47,6 +48,31 @@ export type ClassroomTiming = {
 export const defaultClassroomTiming: ClassroomTiming = { typewriter_speed: "normal", auto_advance_speed: "normal" };
 export const ClassroomTimingContext = createContext(defaultClassroomTiming);
 const advanceScale = { slow: 1.5, normal: 1, fast: 0.65 } as const;
+
+const writtenStructure = /(?:^|\n)\s{0,3}(?:#{1,6}\s|(?:[-*+]\s|\d+[.)]\s)|```|~~~|\$\$|\\\[|\|)|\$\$[^$]+\$\$/;
+
+export function isClassroomHandout(text: string) {
+  return text.trim().length > 148 || writtenStructure.test(text);
+}
+
+/** The original stays in the transcript and reader. The stage and TTS use this same excerpt. */
+export function stageSpeechText(text: string, role: "user" | "assistant") {
+  if (role === "user" || !text.trim()) return text;
+  if (!isClassroomHandout(text)) return text;
+  const prose = text
+    .replace(/```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|\$\$[\s\S]*?(?:\$\$|$)|\\\[[\s\S]*?(?:\\\]|$)/g, "\n")
+    .split(/\r?\n/).filter(line => !writtenStructure.test(line)).join(" ").trim();
+  if (!prose) return "这部分的完整内容，请看「讲义」。";
+  const stops = [...prose.matchAll(/[。！？!?；;](?:[”’」])?|\.(?=\s|$)/g)];
+  const limit = 148;
+  if (prose.length <= limit && stops.length <= 3) return prose;
+  const early = stops.findLast((match, index) => index < 2 && match.index + match[0].length <= limit);
+  const pause = Math.max(prose.lastIndexOf("，", limit), prose.lastIndexOf(" ", limit));
+  const boundary = early ? early.index + early[0].length : pause > 40 ? pause : limit;
+  const cut = mathSafeSpeechCut(prose, boundary);
+  if (cut <= 0 || cut > limit + 40) return "这部分的完整内容，请看「讲义」。";
+  return prose.slice(0, cut).trimEnd() + (cut < prose.length && !early ? "…" : "");
+}
 
 function useReducedMotion() {
   const query = "(prefers-reduced-motion: reduce)";
@@ -61,7 +87,7 @@ function useReducedMotion() {
 }
 
 export function GalgameDialogBox({ teacher, portrait, pointing, modalOpen, onLog, onReplay, isDemo,
-  voiceOn, voiceBusy, voiceRead, voiceFailed, onVoice, onContinue, onMoreExample, toolStatus }: GalgameDialogProps) {
+  voiceOn, voiceBusy, voiceRead, voiceFailed, onVoice, onSilentSpeech, onContinue, onMoreExample, toolStatus }: GalgameDialogProps) {
   const { beats, at, stage, next, settle, auto, skip, toggleAuto, running, log } = useClassroomStore();
   const [expanded, setExpanded] = useState(false);
   const [sizeRatio, setSizeRatio] = useState(() => {
@@ -82,6 +108,7 @@ export function GalgameDialogBox({ teacher, portrait, pointing, modalOpen, onLog
     "--dialog-meta-scale": metaScale,
   } as CSSProperties;
   const transcriptId = useId();
+  const line = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const entries = useRef<HTMLDivElement>(null);
   const following = useRef(true);
@@ -90,7 +117,7 @@ export function GalgameDialogBox({ teacher, portrait, pointing, modalOpen, onLog
   const moreExample = onMoreExample ?? actions.onMoreExample;
   const progressStatus = running ? toolStatus ?? actions.toolStatus : null;
   const beat = beats[at];
-  const text = beat?.text || (beat ? "请看板书。" : running ? progressStatus?.label ?? "老师正在组织讲解…" :
+  const text = (beat && stageSpeechText(beat.text, beat.role)) || (beat ? "请看板书。" : running ? progressStatus?.label ?? "老师正在组织讲解…" :
     isDemo ? "正在翻开讲义…" : "写下你的问题，开始这一课。");
   const [progress, setProgress] = useState({ beat, count: 0 });
   const reducedMotion = useReducedMotion();
@@ -102,6 +129,8 @@ export function GalgameDialogBox({ teacher, portrait, pointing, modalOpen, onLog
   const hasNext = at >= 0 && at + 1 < beats.length;
   const showContinue = full && !hasNext && !running && !isDemo && !!beat && !!continueLesson;
   const teacherSpeaking = beat?.role !== "user";
+  const silentSpeech = teacherSpeaking && !full && !modalOpen && !voiceOn && !voiceBusy;
+  useEffect(() => { onSilentSpeech(silentSpeech); }, [silentSpeech, onSilentSpeech]);
   const speaker = teacherSpeaking ? teacher : isDemo ? "示范学生" : "你";
   const { emotion, pose } = stage.directive;
   const teacherEmotion = pointing ? emotions.point_board : (emotion === "neutral" ? emotions[pose] : undefined) ?? emotions[emotion] ?? emotions.neutral;
@@ -168,6 +197,7 @@ export function GalgameDialogBox({ teacher, portrait, pointing, modalOpen, onLog
     const press = (event: KeyboardEvent) => {
       if (event.code !== "Space" || event.repeat || event.defaultPrevented) return;
       if (document.querySelector("dialog[open]")) return;
+      if (window.getSelection()?.toString().trim()) return;
       if (event.target instanceof Element && event.target.closest(
         "input, textarea, button, select, a, summary, [contenteditable], [role='button'], [role='tab'], [role='slider'], [data-board-reading]",
       )) return;
@@ -198,6 +228,10 @@ export function GalgameDialogBox({ teacher, portrait, pointing, modalOpen, onLog
     const panel = scroller.current;
     if (panel && following.current) panel.scrollTop = panel.scrollHeight;
   }, [log]);
+
+  useLayoutEffect(() => {
+    if (!full && line.current) line.current.querySelector(".galgame-dialog__caret")?.scrollIntoView({ block: "nearest" });
+  }, [count, full]);
 
   const toggleTranscript = () => {
     if (!expanded) {
@@ -231,7 +265,7 @@ export function GalgameDialogBox({ teacher, portrait, pointing, modalOpen, onLog
       }}>
       <div ref={entries}><Transcript teacher={teacher} isDemo={isDemo} /></div>
     </div>}
-    <header className="galgame-dialog__meta">
+    <header className="galgame-dialog__meta" data-speaker={teacherSpeaking ? "teacher" : "student"}>
       {portrait && <div className="galgame-dialog__portrait" aria-hidden="true">{portrait}</div>}
       <strong className="galgame-dialog__speaker">{!portrait && <span aria-hidden="true" />}{speaker}</strong>
       {teacherSpeaking && beat && <span className="galgame-dialog__emotion">{teacherEmotion}</span>}
@@ -240,7 +274,7 @@ export function GalgameDialogBox({ teacher, portrait, pointing, modalOpen, onLog
       </span>}
     </header>
     <div className="galgame-dialog__body" hidden={expanded}>
-      <div key={at} className="galgame-dialog__line" onClick={advance}>
+      <div key={at} ref={line} className="galgame-dialog__line" onClick={advance}>
         <button type="button" className="galgame-dialog__line-action"
           aria-label={full ? hasNext ? "播放下一句" : "本句已读完" : "显示整句"} />
         <div className="galgame-dialog__reserve classroom-rich-text" aria-hidden="true"><MarkdownText inline source={text} /></div>

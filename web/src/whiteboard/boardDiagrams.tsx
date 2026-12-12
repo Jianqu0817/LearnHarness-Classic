@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "re
 import { Link2 } from "lucide-react";
 import { addConceptLink, keepConceptNodes, removeConceptLink, serializeConceptMap, type ConceptDraft, type SubmitConceptMap } from "./conceptBuilder";
 import { asList, asRecord, asText, graphEdges, graphNodes, type BoardBlock, type GraphEdge, type GraphNode } from "./boardState";
+import { BoardFigureZoom } from "./BoardFigureZoom";
 
 const ink = ["var(--board-accent)", "var(--board-series-2)", "var(--board-series-3)", "var(--board-series-4)", "var(--board-series-5)"];
 
@@ -69,9 +70,9 @@ export function BoardChart({ block }: { block: BoardBlock }) {
     : left + (value + 0.5) * spacing;
   const scaleY = (value: number) => bottom - (value - min) * (bottom - top) / (max - min);
   const zero = scaleY(0);
-  return <figure className="blackboard__chart">
-    <div className="blackboard__wide">
-      <svg className="blackboard__chart-svg" width={width} viewBox={`0 0 ${width} ${xLabel ? 313 : 282}`} role="img" aria-label={block.title || "数据图表"}>
+  const description = block.title || "数据图表";
+  const chart = (preview = false) => <svg className="blackboard__chart-svg" width={width}
+    viewBox={`0 0 ${width} ${xLabel ? 313 : 282}`} role="img" aria-label={description}>
         {yLabel && <text x={left} y="17" className="blackboard__axis-title">{yLabel}</text>}
         {ticks.map(tick => <g key={tick}>
           <line x1={left} x2={right} y1={scaleY(tick)} y2={scaleY(tick)} className={tick === 0 ? "blackboard__axis" : "blackboard__gridline"} />
@@ -87,20 +88,20 @@ export function BoardChart({ block }: { block: BoardBlock }) {
         {series.map((track, seriesIndex) => {
           const color = ink[seriesIndex % ink.length];
           const seriesId = track.id || `${block.element_id}:series:${seriesIndex + 1}`;
-          if (scatter) return <g key={seriesIndex} data-board-id={seriesId}>
+          if (scatter) return <g key={seriesIndex} data-board-id={preview ? undefined : seriesId}>
             {track.points.map(({x, y}, index) =>
-              <circle key={index} data-board-id={`${block.element_id}:point:${seriesIndex + 1}:${index + 1}`}
+              <circle key={index} data-board-id={preview ? undefined : `${block.element_id}:point:${seriesIndex + 1}:${index + 1}`}
                 cx={scaleX(x)} cy={scaleY(y)} r="4.5" fill={color}><title>{track.name} · ({x}, {y})</title></circle>)}
           </g>;
           const plotted = track.values.slice(0, labels.length);
           const path = plotted.map((value, index) => value === null ? "" : `${index === 0 || plotted[index - 1] === null ? "M" : "L"} ${scaleX(index)} ${scaleY(value)}`).join(" ");
-          return <g key={seriesIndex} data-board-id={track.id || `${block.element_id}:series:${seriesIndex + 1}`}>
+          return <g key={seriesIndex} data-board-id={preview ? undefined : seriesId}>
             {type === "line" && <path d={path} fill="none" stroke={color} strokeWidth="2.4" />}
             {plotted.map((value, index) => {
               if (value === null) return null;
               const x = scaleX(index);
               const y = scaleY(value);
-              const pointId = `${block.element_id}:point:${seriesIndex + 1}:${index + 1}`;
+              const pointId = preview ? undefined : `${block.element_id}:point:${seriesIndex + 1}:${index + 1}`;
               const label = `${track.name} · ${labels[index]}：${value}`;
               return type === "line"
                 ? <circle key={index} data-board-id={pointId} cx={x} cy={y} r="4.5" fill={color}><title>{label}</title></circle>
@@ -108,8 +109,11 @@ export function BoardChart({ block }: { block: BoardBlock }) {
             })}
           </g>;
         })}
-      </svg>
-    </div>
+      </svg>;
+  return <figure className="blackboard__chart">
+    <BoardFigureZoom label={description} renderPreview={() => chart(true)}>
+      <div className="blackboard__wide">{chart()}</div>
+    </BoardFigureZoom>
     <figcaption className="blackboard__legend">
       {series.map((track, index) => <span key={index}><i style={{ background: ink[index % ink.length] }} />{track.name}</span>)}
     </figcaption>

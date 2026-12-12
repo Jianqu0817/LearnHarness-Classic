@@ -259,3 +259,42 @@
 @media (prefers-reduced-motion: reduce) {
   .galgame-dialog__caret { animation: none; }
 }
+
+.vn-stage .galgame-dialog {
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto;
+  gap: 3px 10px; padding: 8px 2px 9px; align-content: center;
+  border: none; border-radius: 0; box-shadow: none; background: transparent; backdrop-filter: none;
+  color: var(--dock-ink);
+}
+.vn-stage .galgame-dialog__resize-handle { inset: 0 auto auto 40%; width: 20%; height: 8px; }
+.vn-stage .galgame-dialog__meta { grid-area: 1 / 1; gap: 10px; }
+.vn-stage .galgame-dialog__speaker {
+  color: var(--dock-action); font-size: calc(16px * var(--dialog-meta-scale));
+  display: flex; align-items: center; gap: 9px;
+}
+.vn-stage .galgame-dialog__speaker span { width: 8px; height: 8px; background: currentColor; transform: rotate(45deg); margin-left: 3px; }
+.vn-stage [data-speaker="student"] .galgame-dialog__speaker { color: #b9dcff; }
+.vn-stage .galgame-dialog__position { margin-inline-start: 3px; }
+.vn-stage .galgame-dialog__body, .vn-stage .galgame-dialog__transcript { grid-area: 2 / 1 / 3 / -1; }
+.vn-stage .galgame-dialog__controls { grid-area: 1 / 2; }
+.vn-stage .galgame-dialog__next { padding: 0 11px; border-radius: 9px; }
+.vn-stage .galgame-dialog__line {
+  font-size: calc(clamp(16px, 1.25vw, 20px) * var(--font-scale) * var(--dialog-body-scale)); line-height: 1.6;
+  min-height: 1lh; max-height: max(2lh, min(14dvh, 5lh));
+  scrollbar-width: thin;
+}
+.vn-stage .galgame-dialog__transcript { block-size: min(26dvh, 280px); }
+.vn-stage .galgame-dialog__progress { inset-inline: 0; height: 1px; }
+.vn-stage .galgame-dialog__body .galgame-tool-progress { position: static; margin: 3px 0 0; }
+@container (max-width: 540px) {
+  .vn-stage .galgame-dialog { column-gap: 3px; }
+  .vn-stage .galgame-dialog__meta { gap: 3px; }
+  .vn-stage .galgame-dialog__speaker { font-size: 14px; }
+  .vn-stage .galgame-dialog__next { padding-inline: 5px; }
+  .vn-stage .galgame-dialog__line { max-height: 3lh; }
+}
+
+@container (max-width: 230px) {
+  .vn-stage .galgame-dialog__controls { flex-wrap: wrap; }
+  .vn-stage .galgame-dialog:not(:has(.galgame-dialog__transcript)) .galgame-dialog__controls { grid-area: 3 / 1 / span 1 / -1; }
+}
