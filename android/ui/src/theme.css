@@ -1,0 +1,137 @@
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@import "./styles/tokens.css";
+@import "./styles/glass.css";
+@import "./styles/prose.css";
+@import "./styles/shell.css";
+
+@source "./";
+
+/* The tokens inherit native insets from html, including when an IME resizes WebView. */
+:root {
+  font: 400 16px/1.56 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  color: #0f172a;
+  background: #f4f7fc;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  text-rendering: optimizeLegibility;
+}
+* , *::before, *::after { box-sizing: border-box }
+html, body, #root {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+body { overflow-wrap: anywhere }
+.phone {
+  isolation: isolate;
+  position: relative;
+  margin: 0 auto;
+  width: 100%;
+  height: 100%;
+  max-width: 660px;
+  padding-left: var(--safe-left);
+  padding-right: var(--safe-right);
+  color: var(--ink);
+  background: var(--canvas);
+  transition: background-color .24s ease, color .2s ease;
+}
+.route, .screen {
+  @apply flex min-h-0 min-w-0 flex-col;
+  flex: 1 1 0;
+  height: 100%;
+  overflow: hidden;
+}
+.route { position: relative; z-index: 1 }
+.scroll {
+  min-height: 0;
+  min-width: 0;
+  overscroll-behavior: contain;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+.screen > main.scroll { flex: 1 1 0 }
+.pad { padding: var(--gap) var(--edge) calc(28px + var(--safe-bottom)) }
+/* Let the mist, not scrolling labels, reach the Android buttons and camera cutout.
+   Some WebViews report backdrop-filter support but don't blur lower GPU layers. */
+.screen > main.scroll.pad:last-child, .screen > main.model-page, .phone.has-tabs .screen > main.scroll {
+  --clip-top: 0px;
+  --clip-bottom: var(--safe-bottom);
+  --soft-edge: 10px;
+  --reader-mask: linear-gradient(to bottom,
+    transparent var(--clip-top), #000 calc(var(--clip-top) + 5px),
+    #000 calc(100% - var(--clip-bottom) - var(--soft-edge)), transparent calc(100% - var(--clip-bottom)));
+  -webkit-mask-image: var(--reader-mask);
+  mask-image: var(--reader-mask);
+}
+.phone.has-tabs .screen > main.scroll {
+  padding-bottom: calc(92px + var(--safe-bottom));
+  scroll-padding-bottom: calc(92px + var(--safe-bottom));
+  --clip-bottom: calc(62px + var(--safe-bottom));
+  --soft-edge: 27px;
+}
+.phone .screen > main.scroll.learn-page, .phone .screen > main.scroll.model-first {
+  --clip-top: var(--safe-top);
+}
+.stack { @apply flex min-w-0 flex-col; gap: var(--gap) }
+.stack > * { flex-shrink: 0; min-width: 0 }
+.stack.tight { gap: 9px }
+.stack.inset { padding-top: 12px }
+.line { @apply flex min-w-0 items-center; gap: 9px }
+.grow { flex: 1; min-width: 0 }
+.end { justify-content: flex-end }
+.start { justify-content: flex-start }
+.pre { white-space: pre-wrap }
+.ellipsis { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.selectable { user-select: text; -webkit-user-select: text }
+.subtle { color: var(--ink-secondary) }
+.warn { color: var(--danger-ink) }
+.info { @apply flex; gap: 8px; color: var(--ink-secondary); font-size: .85rem }
+.info svg { margin-top: 3px }
+.empty {
+  @apply flex flex-col items-center text-center;
+  padding: 38px 16px;
+  gap: 14px;
+  color: var(--ink-secondary);
+}
+.empty svg { color: var(--accent) }
+.portrait-large { position: relative; width: 176px; height: 200px; margin: 0 auto }
+@media (max-height: 680px) { .portrait-large { width: 140px; height: 156px } }
+
+/* Stock Android 10 lacks flex gap and overflow-wrap:anywhere. */
+.legacy-webview body { word-break: break-word }
+.legacy-webview .ambient, .legacy-webview .seg-pill, .legacy-webview .tab-pill {
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+}
+.legacy-webview .stack > * + * { margin-top: var(--gap) }
+.legacy-webview .stack.tight > * + * { margin-top: 9px }
+.legacy-webview .line > * + *, .legacy-webview .row > * + * { margin-left: 8px }
+.legacy-webview .line.controls > * + * { margin-left: 2px }
+.legacy-webview label > * { margin-top: 6px }
+.legacy-webview button > svg:first-child:not(:only-child), .legacy-webview .info > svg { margin-right: 5px }
+.legacy-webview .icon > svg { margin-right: 0 }
+.legacy-webview button:focus {
+  outline: 0;
+  box-shadow: inset 0 0 0 2px var(--outline);
+}
+.legacy-webview button:focus:hover { box-shadow: none }
+.legacy-webview .code-block { word-break: normal }
+.phone[data-motion="static"] *, .phone[data-motion="static"] *::before, .phone[data-motion="static"] *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

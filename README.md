@@ -8,6 +8,8 @@ Classic 支持连续对话工作台与沉浸课堂。课件居中、小Z在右�
 
 Windows x64 用户可从 [Releases](https://github.com/Jianqu0817/LearnHarness-Classic/releases) 下载单文件程序，双击启动。如需离线试用，把同一版本的 `Start-Offline-Preview.cmd` 和 EXE 放在一起，双击启动器。升级前请退出旧版；正式课库保存在 `%LOCALAPPDATA%\LearnHarness-Classic`，离线预览使用独立目录。
 
+**Android 10 及以上**：[手机端预览版](android/README.md)可独立上课、拍题、读 PDF 和复习，课库存放在手机上。可从源码编译 APK，也可先在浏览器里[免 Key 体验一节短课](android/ui/README.md)。
+
 小Z的动态模型、渲染代码和角色素材使用不同条款，见 [LangCore 与 Nemuri 说明](web/public/assets/langcore-notices/README.md) 和 [Inochi2D 运行时说明](web/public/assets/inochi2d/README.md)。
 
 ## 从这里试用和接手

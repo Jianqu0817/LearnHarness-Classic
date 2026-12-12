@@ -1,0 +1,262 @@
+.ambient {
+  position: fixed;
+  z-index: 0;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  pointer-events: none;
+  overflow: hidden;
+  background: var(--canvas);
+  transition: background-color .28s;
+}
+.mist {
+  position: absolute;
+  width: 156%;
+  height: 86%;
+  background-image: radial-gradient(ellipse closest-side, currentColor, transparent);
+  transition: color .35s;
+}
+.mist-north { top: -31%; left: -53%; color: var(--orb-1) }
+.mist-south { right: -60%; bottom: -25%; color: var(--orb-2) }
+.mist-stage { left: -40%; bottom: 0; width: 120%; height: 45%; color: var(--aura); opacity: .46 }
+.phone[data-motion="full"] .mist-north { animation: drift 18s ease-in-out infinite alternate }
+.phone[data-motion="full"] .mist-south { animation: drift 18s ease-in-out infinite alternate-reverse }
+@keyframes drift { to { transform: translate3d(7%, 4%, 0) } }
+
+/* A soft local contrast bed only when Android 15's three-button bar and the
+   selected theme disagree. The IME and gesture indicator keep the bare canvas. */
+.phone { --key-light: rgba(30,41,65,.71) }
+.phone.dark { --key-light: rgba(201,216,243,.68) }
+.phone::after, .sheet-panel::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 0;
+  height: calc(var(--safe-bottom) + 72px);
+  opacity: var(--protect-keys, 0);
+  background: radial-gradient(ellipse 92% 91% at 50% 101%, var(--key-light) 31%, transparent 100%);
+  pointer-events: none;
+}
+.sheet-panel::after { height: var(--safe-bottom); background: linear-gradient(transparent, var(--key-light) 53%) }
+.brand {
+  display: inline-flex;
+  align-items: center;
+  color: var(--ink);
+  font-weight: 700;
+  font-size: 17px;
+  line-height: 1;
+  letter-spacing: -.035em;
+  white-space: nowrap;
+}
+.mark {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-right: 8px;
+  border-radius: 11px;
+  color: var(--on-accent);
+  background: linear-gradient(135deg, var(--accent-2), var(--accent));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.38), var(--button-shadow);
+  font: italic 700 23px/1 Georgia, serif;
+}
+.bar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  position: relative;
+  z-index: 2;
+  gap: 4px;
+  min-width: 0;
+  height: calc(54px + var(--safe-top));
+  padding: var(--safe-top) 13px 0;
+  background: transparent;
+  border-bottom: 1px solid transparent;
+  transition: background-color .22s, border-color .22s, box-shadow .22s;
+}
+.bar.scrolled {
+  background: var(--glass-bg);
+  border-bottom-color: var(--border-subtle);
+  box-shadow: var(--shadow-xs);
+}
+.bar > strong {
+  flex: 1;
+  font-size: 1.05rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-left: 5px;
+  letter-spacing: -.015em;
+}
+.bar > strong:first-child { font-weight: 700; font-size: 1.34rem }
+.bar .icon { width: 38px; min-height: 38px }
+.bar-back {
+  border: 1px solid var(--glass-border);
+  box-shadow: inset 0 1px 0 var(--glass-specular), var(--shadow-xs);
+  background: var(--glass-bg);
+}
+.bar > .small { flex: none; min-height: 34px; font-size: .84rem }
+.tabs {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  bottom: calc(12px + var(--safe-bottom));
+  height: 60px;
+  left: var(--safe-left);
+  right: var(--safe-right);
+  margin: auto;
+  width: calc(100% - 36px - var(--safe-left) - var(--safe-right));
+  max-width: 340px;
+  padding: 5px;
+  border-radius: var(--radius-pill);
+  box-shadow: inset 0 1px var(--glass-specular), var(--shadow-dock);
+}
+.tabs button {
+  position: relative;
+  flex: 1;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: .9rem;
+  font-weight: 500;
+  padding: 5px 0;
+  gap: 7px;
+  border-radius: var(--radius-pill);
+}
+.tabs button[aria-current] { color: var(--accent); font-weight: 600 }
+.tab-pill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  top: 0;
+  border-radius: inherit;
+  background: var(--accent-soft);
+  box-shadow: inset 0 1px 0 var(--glass-specular);
+}
+.tabs button[aria-current] svg { stroke-width: 2.2 }
+.tabs .tab-icon, .tabs .tab-text { position: relative }
+.tabs .tab-icon { display: inline-flex }
+.legacy-webview .tab-text { margin-left: 6px }
+
+.sheet-root {
+  position: fixed;
+  margin: 0 auto;
+  top: 0;
+  bottom: 0;
+  padding: 0 var(--safe-right) 0 var(--safe-left);
+  width: 100%;
+  max-width: 660px;
+  height: 100%;
+  max-height: 100%;
+  background: transparent;
+  border: none;
+  overflow: hidden;
+  color: var(--ink);
+}
+.sheet-root[open] { display: flex; flex-direction: column; justify-content: flex-end }
+.sheet-root::backdrop {
+  background: rgba(8,14,24,.38);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  animation: veil .2s both;
+}
+.sheet-root[data-closing]::backdrop { animation: leave-veil .2s both }
+@keyframes veil { from { opacity: 0 } }
+@keyframes leave-veil { to { opacity: 0 } }
+.sheet-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100% - 16px - var(--safe-top));
+  padding-bottom: var(--safe-bottom);
+  min-height: 0;
+  min-width: 0;
+  background: var(--sheet-bg);
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+  border: 1px solid var(--glass-border);
+  border-bottom: 0;
+  overflow: hidden;
+  box-shadow: inset 0 1px 0 var(--glass-specular), 0 -16px 46px rgba(0,0,0,.08);
+  -webkit-backdrop-filter: blur(28px) saturate(175%);
+  backdrop-filter: blur(28px) saturate(175%);
+}
+.sheet-heading { flex: none; padding: 10px var(--edge) 8px; touch-action: none; user-select: none }
+.sheet-heading h2 { font-size: 1.18rem; margin: 0 }
+.sheet-handle {
+  height: 4px;
+  width: 36px;
+  margin: 0 auto 9px;
+  border-radius: 4px;
+  background: var(--ink-muted);
+  opacity: .45;
+}
+.sheet-heading button { background: var(--paper-tint); width: 34px; min-height: 34px }
+.sheet-content { padding: 5px var(--edge) 22px }
+.sheet-content label input, .sheet-content textarea { scroll-margin: 14px 0 }
+@media (max-height: 680px) {
+  .sheet-heading { padding-top: 8px; padding-bottom: 4px }
+  .sheet-handle { margin-bottom: 4px }
+  .sheet-content { padding-top: 2px; padding-bottom: 12px; gap: 9px }
+  .sheet-content > .row { padding: 5px 0 }
+  .sheet-content > label { gap: 3px }
+  .sheet-content > label input { padding: 9px 12px }
+}
+.confirm-actions { margin-top: 4px }
+.confirm-actions button { flex: 1; min-height: 46px }
+
+.float-center {
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+  display: flex;
+  justify-content: center;
+  left: calc(12px + var(--safe-left));
+  right: calc(12px + var(--safe-right));
+}
+.toast-wrap { top: calc(10px + var(--safe-top)); max-height: 40% }
+.busy-wrap { bottom: calc(16px + var(--safe-bottom)) }
+.has-tabs .busy-wrap { bottom: calc(84px + var(--safe-bottom)) }
+.busy, .toast {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: auto;
+  padding: 6px 7px 6px 15px;
+  max-width: 100%;
+  min-height: 46px;
+  line-height: 1.45;
+  font-size: 14px;
+  font-weight: 500;
+  background: var(--glass-bg-strong);
+}
+.busy { border-radius: var(--radius-pill) }
+.busy > span:last-child { padding-right: 9px }
+.busy .small { min-height: 32px; font-size: 13px; flex: none }
+.busy-light {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid var(--accent-soft);
+  border-left-color: var(--accent);
+  border-top-color: var(--accent);
+  box-shadow: 0 0 0 4px var(--accent-soft);
+  animation: glow-spin .86s linear infinite;
+}
+@keyframes glow-spin { to { transform: rotate(360deg) } }
+.toast { border-radius: 24px; align-items: center; max-height: 100% }
+.toast-copy { min-width: 0; max-height: 30vh; overflow: auto; overscroll-behavior: contain }
+.toast .icon { width: 32px; min-height: 32px; color: var(--ink-secondary); background: var(--paper-tint) }
+.toast .status-dot { background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft) }
+.toast.error .status-dot { background: var(--danger); box-shadow: 0 0 0 4px var(--danger-soft) }
+.legacy-webview .toast > * + *, .legacy-webview .busy > * + * { margin-left: 9px }
+@media (max-width: 370px) {
+  .bar { padding-left: 9px; padding-right: 9px; gap: 2px }
+  .bar > strong { font-size: 1rem }
+}
