@@ -1,7 +1,7 @@
 import {useEffect, useLayoutEffect, useRef, useState} from 'react'
 import {m} from 'motion/react'
 import {
-  AlertCircle, ArrowLeft, ArrowRight, Check, ChevronDown, ChevronLeft, ChevronUp, CircleCheck, CircleHelp, FileText,
+  AlertCircle, ArrowLeft, ArrowRight, Calculator, Check, ChevronDown, ChevronLeft, ChevronUp, CircleCheck, CircleHelp, FileText,
   Files, Globe2, History, KeyboardOff, Lightbulb, MessageCircleQuestion, MessagesSquare, Milestone,
   RotateCcw, Send, SkipForward, Sparkles, Volume2,
 } from 'lucide-react'
@@ -9,6 +9,7 @@ import {Bar, BusyPill, Button, Confirm, Fold, MiniZ, Modal, Rich, Toggle, useExc
 import {jobLabel} from './classroom.ts'
 import {title, type Course, type Job} from './library.ts'
 import type {Step} from './engine/index.ts'
+import type {Calculation} from './engine/calculator.ts'
 import {SPRING_SMOOTH} from './ui/Motion.tsx'
 import {AnswerReceipt, Board} from './ui/Board.tsx'
 import {StepDeck} from './ui/StepDeck.tsx'
@@ -334,12 +335,50 @@ export function Classroom({course}: {course: Course}) {
   </section>
 }
 
+function MathSheet({course, close}: {course: Course; close: () => void}) {
+  const app = useSchool()
+  const [expression, setExpression] = useState('')
+  const [answer, setAnswer] = useState('')
+  const [running, setRunning] = useState(false)
+  const pending = !course.ended && course.lesson?.phase === 'answer'
+  async function run(action: Calculation) {
+    setRunning(true)
+    try {
+      const {calculate} = await import('./engine/calculator.ts')
+      const result = calculate(expression, action)
+      app.classroom.markMathHelp(course.id)
+      setAnswer(result)
+    } catch (error) {
+      setAnswer(error instanceof Error && /[一-龥]/.test(error.message) ? error.message : '无法处理这个算式，请检查输入。')
+    } finally {
+      setRunning(false)
+    }
+  }
+  const disabled = running || !expression.trim()
+  return <Modal title="本机计算" close={close}>
+    <label>算式
+      <input value={expression} disabled={running} autoCapitalize="none" autoCorrect="off" spellCheck={false}
+        placeholder="如 (2+3)^2、x^2 + 3*x" maxLength={120}
+        onChange={event => {setExpression(event.target.value); setAnswer('')}}/>
+    </label>
+    <div className="line">
+      <Button className="primary grow" disabled={disabled} onClick={() => run('value')}>计算</Button>
+      <Button className="grow" disabled={disabled} onClick={() => run('simplify')}>化简</Button>
+      <Button className="grow" disabled={disabled} onClick={() => run('derivative')}>对 x 求导</Button>
+    </div>
+    {answer && <p className="pre selectable" role="status">{answer}</p>}
+    <p className="sub">支持四则、乘方、sqrt、sin、cos、log 等，角度用弧度。化简后仍需遵守原式定义域。</p>
+    <p className="sub">算式和结果不发送给模型。{pending && '计算后，当前待答题会标记为使用过辅助工具。'}</p>
+  </Modal>
+}
+
 export function Side({course}: {course: Course}) {
   const app = useSchool()
   const thread = course.threads.find(t => t.id === app.route.threadId)!
   const log = useRef<HTMLElement>(null)
   const pinned = useRef(true)
   const [replace, ask] = useState(false)
+  const [showMath, setMath] = useState(false)
   const busy = !!app.state.busy
   const step = course.lesson!.steps[thread.step]
   const latest = [...thread.messages].reverse().find(m => m.role === 'user')
@@ -363,6 +402,7 @@ export function Side({course}: {course: Course}) {
   }
   return <section className="screen side-page">
     <Bar title="旁聊">
+      <Button className="small" disabled={busy} onClick={() => setMath(true)}><Calculator size={16}/>计算</Button>
       <Button className="small" disabled={busy} onClick={() => {
         if (app.data.draft.input.topic || app.data.draft.attachments.length) ask(true)
         else spinOff()
@@ -408,6 +448,7 @@ export function Side({course}: {course: Course}) {
         </span>
       </div>
     </footer>
+    {showMath && <MathSheet course={course} close={() => setMath(false)}/>}
     {replace && <Confirm title="用追问替换开课草稿？" label="替换草稿" danger close={() => ask(false)}
       onConfirm={spinOff}>现有草稿将被替换，材料原件仍在课库。</Confirm>}
   </section>

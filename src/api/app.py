@@ -43,6 +43,7 @@ from ..agents.practitioner import PracticeProtocolError
 from ..grounding.document_store import EmptyMaterialError, SensitivePathError
 from ..grounding.research import ResearchUnavailableError
 from ..harness.course_workspace import OPENING, CourseNotFoundError, CourseStateError, CourseWorkspace
+from ..harness.lesson_recall import RecallQuery, recall_lessons
 from ..harness.models.course_intake import IntakeConfirmation
 from ..harness.models.session import JobRecord
 from ..harness.models.learner_state import InsightCategory, SelfReportedDomain, utc_now
@@ -58,7 +59,7 @@ from ..harness.projection import (
 from ..harness.providers.anthropic_provider import AnthropicProvider
 from ..harness.providers.base import ModelSlot, ProviderConfigError, ProviderMessage
 from ..harness.providers.openai_compat import OpenAICompatProvider
-from ..harness.providers.registry import HarnessSettings, ProviderRegistry
+from ..harness.providers.registry import ContextWindow, HarnessSettings, ProviderRegistry
 from ..harness.runtime import (
     RATE_LIMIT_MESSAGE, DataResetError, LearningHarnessRuntime, LessonProgressError, SessionBusyError, SessionNotFoundError,
 )
@@ -195,6 +196,7 @@ class SettingsPatch(BaseModel):
     speech_muted: bool | None = None
     fake_provider: bool | None = None
     llm_model: str | None = Field(default=None, min_length=1)
+    llm_context_window: ContextWindow | None = None
     llm_strong_model: str | None = None
     llm_cheap_model: str | None = None
     llm_vision_model: str | None = None
@@ -224,6 +226,7 @@ class LLMConnectionRequest(BaseModel):
 
 
 _MODEL_SETTINGS = (
+    "llm_context_window",
     "llm_model", "llm_strong_model", "llm_cheap_model", "llm_vision_model", "llm_base_url", "lh_anthropic_max_tokens",
     "minimax_group_id", "minimax_base_url", "minimax_tts_model", "minimax_voice_id", "minimax_persona_voice_ids",
 )
@@ -1008,8 +1011,20 @@ def create_app(
             return {"session_id": session_id, "compaction_id": cid}
         except SessionNotFoundError:
             raise HTTPException(status_code=404, detail=f"Session '{session_id}' not found")
+        except SessionBusyError as exc:
+            raise HTTPException(409, str(exc)) from None
+        except ProviderConfigError as exc:
+            raise HTTPException(422, str(exc)) from None
 
     # -------- 4-Layer Transparent Learner Memory --------
+    @app.post("/api/learners/{learner_id}/history/search", dependencies=[Depends(_local_settings_request)])
+    async def search_history(learner_id: str, query: RecallQuery) -> dict[str, Any]:
+        with rt.local_data_operation():
+            matches = await asyncio.to_thread(
+                recall_lessons, rt.sqlite_store, rt.jsonl_store, learner_id, query.model_dump(), limit=6,
+            )
+        return {"matches": matches}
+
     @app.get("/api/learners/{learner_id}/reviews/due")
     async def due_reviews(learner_id: str, topic: str = "", limit: int = Query(3, ge=1)) -> dict[str, Any]:
         reviews = rt.sqlite_store.list_due_reviews(learner_id, topic=topic, limit=limit)

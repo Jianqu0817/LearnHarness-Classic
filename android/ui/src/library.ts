@@ -1,6 +1,7 @@
 import {z} from 'zod'
 import {defaultPersona, emptyProfile, type Lesson, type Profile} from './engine/index.ts'
 import {findEvidence, independentTransfer} from './engine/performance.ts'
+import {contextCeiling} from './engine/model.ts'
 import type {Snapshot} from './phone.ts'
 
 const text = z.string()
@@ -27,7 +28,7 @@ const citation = z.object({
   title: text, quote: text, id: uuid.optional(), page: page.optional(), url: link.optional(), kind: sourceKind.optional(),
 })
 const step = z.object({
-  stage: index.max(2), title: text, say: text, question: text.optional(),
+  stage: index.max(2), title: text, say: text, question: text.optional(), mathHelp: z.boolean().optional(),
   mood: z.enum(['neutral', 'curious', 'explaining', 'encouraging', 'empathetic', 'point_board']),
   board: z.array(z.object({kind: z.enum(['text', 'code', 'formula', 'example']), text})),
   citations: z.array(citation), anchor: citation.optional(),
@@ -66,6 +67,7 @@ const course = draft.extend({
   searchResult: z.object({query:text, urls:z.array(text)}).optional(),
 })
 const prefs = z.object({
+  contextTokens: z.int().positive().max(contextCeiling).optional(),
   palette: z.enum(['雾蓝', '松石', '琥珀', '鸢尾', '蔷薇']), dark: z.boolean(),
   themeMode: z.enum(['system', 'light', 'dark']).optional(),
   motion: z.enum(['full', 'saver', 'static']),

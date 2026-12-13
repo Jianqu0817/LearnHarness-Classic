@@ -49,6 +49,7 @@ export async function assess(lesson: Lesson, ctx: Context): Promise<Lesson> {
       excerpts: page.citations.map(item => item.quote), anchor: page.anchor?.quote,
       answer: attempt?.result === 'non_answer' ? undefined : attempt?.text,
       hintsBeforeAnswer: attempt?.hint,
+      usedCalculator: page.mathHelp,
     }
   })
   const system = [

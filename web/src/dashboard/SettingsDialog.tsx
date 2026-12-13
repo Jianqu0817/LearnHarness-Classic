@@ -43,6 +43,7 @@ export interface DashboardSettings {
   llm_cheap_model: string
   llm_vision_model: string
   llm_base_url: string
+  llm_context_window?: number
   lh_anthropic_max_tokens: number
   has_llm_api_key: boolean
   has_anthropic_api_key: boolean
@@ -275,6 +276,7 @@ export function SettingsDialog({ settings, isDemo, localServices, learnerId, onS
   const [profileEdits, setProfileEdits] = useState<Partial<LearnerProfilePreferences>>({})
   const [profileError, setProfileError] = useState('')
   const [maxTokens, setMaxTokens] = useState<string | null>(null)
+  const [contextWindow, setContextWindow] = useState<string | null>(null)
   const [preset, setPreset] = useState<string>()
   const [voicePersona, setVoicePersona] = useState(activePersonaId)
   const [previewing, setPreviewing] = useState(false)
@@ -385,6 +387,7 @@ export function SettingsDialog({ settings, isDemo, localServices, learnerId, onS
       if (edits[key] !== undefined) addChange(patch, settings, key, draft[key].trim())
     }
     if (maxTokens !== null) addChange(patch, settings, 'lh_anthropic_max_tokens', Number(maxTokens))
+    if (contextWindow !== null) addChange(patch, settings, 'llm_context_window', Number(contextWindow))
     for (const field of keyFields) {
       const key = keyEdits[field]
       const destination = field === 'minimax_api_key' ? voicePatch : patch
@@ -569,6 +572,13 @@ export function SettingsDialog({ settings, isDemo, localServices, learnerId, onS
     event.preventDefault()
     if (!changes || saving || anyStreaming) return
     setSaveError('')
+    const totalWindow = patch.llm_context_window
+    if (totalWindow !== undefined && totalWindow !== 0 &&
+      (!Number.isInteger(totalWindow) || totalWindow < 4096 || totalWindow > 10_000_000)) {
+      setTab('models')
+      setSaveError('模型总窗口请填写 4096 到 10000000 之间的整数，或留空自动判断。')
+      return
+    }
     if (patch.llm_model === '' || (patch.llm_base_url !== undefined && !endpoint) ||
       (patch.lh_anthropic_max_tokens !== undefined &&
         (!Number.isInteger(patch.lh_anthropic_max_tokens) || patch.lh_anthropic_max_tokens < 1))) {
@@ -599,6 +609,7 @@ export function SettingsDialog({ settings, isDemo, localServices, learnerId, onS
     if (settingsResult.status === 'fulfilled') {
       setEdits({})
       setMaxTokens(null)
+      setContextWindow(null)
       setKeyEdits({})
     } else {
       failures.push('设置未保存：' + message(settingsResult.reason))
@@ -745,6 +756,12 @@ export function SettingsDialog({ settings, isDemo, localServices, learnerId, onS
                   <label className="study-field"><span>主模型</span>
                     <input value={draft.llm_model} autoComplete="off" spellCheck={false} placeholder="如 gpt-4o-mini"
                       onChange={event => { resetProbe(); setPreset('自定义'); edit('llm_model', event.target.value) }} />
+                  </label>
+                  <label className="study-field"><span>模型总窗口（token，可选）</span>
+                    <input type="number" min={4096} max={10000000} step={1} placeholder="自动（压缩上限 500000）"
+                      value={contextWindow ?? (settings.llm_context_window || '')}
+                      onChange={event => setContextWindow(event.target.value)} />
+                    <small>若模型窗口较小，请按服务商提供的总量填写。系统会预留输出空间，历史自动压缩阈值不超过 500000 token。</small>
                   </label>
                   {renderKey(modelKeyField, officialAnthropic ? 'Anthropic API Key' : 'API Key', localOllama ? '本地默认填 ollama' : undefined)}
                   {localOllama && <p className="study-muted">Ollama 默认无需鉴权，兼容接口可填写占位值 <code>ollama</code>。</p>}

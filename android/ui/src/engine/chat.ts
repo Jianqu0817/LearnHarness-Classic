@@ -1,7 +1,7 @@
 import type { EnginePorts } from '../ports.ts'
 import type { Context, Lesson, Message } from './types.ts'
-import { visible, voice } from './model.ts'
-import { grounding, lookup, references } from './sources.ts'
+import { complete, visible, voice } from './model.ts'
+import { earlierQuestions, grounding, lookup, references } from './sources.ts'
 
 export async function chat(
   messages: Message[], ctx: Context, lesson?: Lesson, stepIndex?: number, selection?: string,
@@ -23,14 +23,19 @@ export async function chat(
     current: page && { title: page.title, board: page.board, say: page.say, question: page.question },
     selection, references: refs.entries,
   }
-  const reply = await ctx.ports.complete({
+  const earlier = earlierQuestions(messages.slice(0, -9), last.text)
+  const reply = await complete(ctx.ports, {
     slot: 'cheap', system,
     messages: [
       ...messages.slice(-9, -1).map(({ role, text }) => ({ role, text })),
-      { role: 'user', text: JSON.stringify({ ...context, question: last.text }) },
+      { role: 'user', text: JSON.stringify({ ...context, earlier, question: last.text }) },
     ],
     maxTokens: 1500,
-  })
+  }, () => ({
+    ...context, references: refs.strongestOnly(), question: last.text,
+    earlier: earlierQuestions(messages.slice(0, -1), last.text),
+    lastReplyExcerpt: messages[messages.length - 2]?.text.slice(-240),
+  }))
   const text = visible(reply.text, '旁聊回答')
   if (!refs.entries.length) return text
   return text.replace(/\[(\d+)\]/g, (marker, n) => {
@@ -42,7 +47,7 @@ export async function chat(
 }
 
 export async function describeImage(id: string, ports: EnginePorts): Promise<string> {
-  const reply = await ports.complete({
+  const reply = await complete(ports, {
     slot: 'vision',
     system: [
       '你是文字识别器，只按阅读顺序忠实转录图片中实际可见的内容。直接从原文开始，转录完立即停止。',

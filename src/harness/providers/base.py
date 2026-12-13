@@ -8,6 +8,7 @@ from typing import Any, AsyncIterator
 
 from pydantic import BaseModel, Field
 
+from ..context_window import estimate_tokens, input_budget, tool_tokens
 from ..output_filter import StreamChannelSplitter
 
 
@@ -73,6 +74,7 @@ class LLMProvider(ABC):
     """Abstract async LLM provider supporting both streaming and one-shot calls."""
 
     provider_name: str = "base"
+    context_window: int = 0
 
     @abstractmethod
     async def stream(
@@ -98,6 +100,11 @@ class LLMProvider(ABC):
         temperature: float = 0.3,
     ) -> LLMResult:
         """Collect streaming output into a single LLMResult."""
+        # The teacher stream has a compaction path. Other roles, in particular
+        # the independent assessor, must never drop evidence to make a call fit.
+        budget = input_budget(model, self, self.context_window)
+        if estimate_tokens(messages) + tool_tokens(tools) > budget:
+            raise ProviderConfigError("本次请求超出模型可用窗口，未截断资料或作答。请核对模型总窗口和输出上限。")
         chunks: list[str] = []
         channels = StreamChannelSplitter()
         tc_map: dict[int, dict[str, Any]] = {}

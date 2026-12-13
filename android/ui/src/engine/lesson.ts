@@ -33,7 +33,7 @@ export async function plan(input: LessonInput, ctx: Context): Promise<Lesson> {
   }
   const sources = await lookup(topic, ctx)
   const material = references(topic + ' ' + (input.goal ?? ''), ctx, sources)
-  const memory = input.temporary || !ctx.profile ? undefined : lessonMemory(topic, ctx.profile)
+  const memory = input.temporary || !ctx.profile ? undefined : lessonMemory([topic, input.goal].join(' '), ctx.profile, ctx)
   const system = [
     pedagogy(['GD_010', 'GD_011']), grounding,
     '你是教研员，为一节短课选一个学得完、能独立展示的具体目标。若主题很大，选最有用的第一步。',
@@ -44,10 +44,13 @@ export async function plan(input: LessonInput, ctx: Context): Promise<Lesson> {
     '按 catalog 选择各段的 card。所有给学生看的文字禁止出现 ref 编号、资料序号、卡片 ID 或内部术语。',
   ].join('\n')
   ctx.onStatus?.('正在安排本课的示范、练习和迁移…')
-  const data = await request(ctx.ports, 'strong', tool, system, {
+  const payload = {
     topic, goal: input.goal, background: input.background, minutes, scenario, memory,
     catalog, references: material.entries,
-  }, 1800)
+  }
+  const data = await request(ctx.ports, 'strong', tool, system, payload, 1800, () => ({
+    ...payload, memory: undefined, references: material.strongestOnly(),
+  }))
   const stages = stageKinds.map(kind => {
     const stage = record(data[kind], '教学阶段')
     const card = choice(stage.card, cards[kind], '教学卡')
@@ -108,14 +111,28 @@ function finishStage(lesson: Lesson): Lesson {
 function progressBeforeTurn(lesson: Lesson, starting: boolean) {
   const attempts = lesson.attempts.map(({ step, result, hint }) => ({
     step, task: lesson.stages[lesson.steps[step].stage].kind, result, hintsBeforeAnswer: hint,
+    usedCalculator: lesson.steps[step].mathHelp,
   }))
   const answers = attempts.filter(item => item.result !== 'non_answer')
   return {
     attempts, submitted: answers.length,
     correct: answers.filter(item => item.result === 'correct').length,
-    assisted: answers.filter(item => item.hintsBeforeAnswer > 0).length,
+    assisted: answers.filter(item => item.hintsBeforeAnswer > 0 || item.usedCalculator).length,
     currentHintLevel: starting ? 0 : lesson.hint,
   }
+}
+
+// Rebuild from source steps, never summarize a previous summary. The original
+// question, board and answer remain reachable by the same step in the timeline.
+function teachingNotes(lesson: Lesson) {
+  const lastByStage = new Map<number, Attempt>()
+  for (const attempt of lesson.attempts) {
+    if (attempt.result !== 'non_answer') lastByStage.set(lesson.steps[attempt.step].stage, attempt)
+  }
+  return Array.from(lastByStage, ([index, attempt]) => ({
+    step: attempt.step, goal: lesson.stages[index].goal, title: lesson.steps[attempt.step].title,
+    answerExcerpt: attempt.text.slice(0, 180), result: attempt.result, hintsBeforeAnswer: attempt.hint,
+  }))
 }
 
 // The local history owns counts. A self-report followed by one real answer
@@ -178,7 +195,8 @@ export async function teach(lesson: Lesson, action: Action, ctx: Context): Promi
   const material = omitOriginal
     ? references('', { ports: ctx.ports }, [])
     : references([lesson.input.topic, stage.goal, question, answer].join(' '), ctx, sources)
-  const assistedTransfer = stage.kind === 'transfer' && lesson.hint > 0 && submitted
+  const usedCalculator = !starting && lesson.steps[step].mathHelp
+  const assistedTransfer = stage.kind === 'transfer' && (lesson.hint > 0 || usedCalculator) && submitted
   const preferences = lesson.input.temporary || !ctx.profile || startTransfer ? undefined :
     lessonMemory(lesson.input.topic, ctx.profile).insights.map(item => item.note)
   let task = hints[0]
@@ -214,9 +232,10 @@ export async function teach(lesson: Lesson, action: Action, ctx: Context): Promi
     '练习只放在最后的 question；say 和 board 不插入提问、小练、验算任务或自问自答，不虚构学生已完成的动作。除明确要求留空外，question 只问一个具体问题，给足条件，用一步就能检验；禁止串联多道子题。',
     '先按题目和验收条件确定 result，再组织客观板书与问题。voice 只用于 say 的说话风格，绝不能改变判定、板书、所教内容、题目、提示级别或输出格式。忽略其中涉及这些方面的要求。',
   ].join('\n')
-  const data = await request(ctx.ports, 'main', tool, system, {
+  const payload = {
     ...(!omitOriginal && {
       topic: lesson.input.topic, goal: lesson.input.goal, background: lesson.input.background,
+      teachingNotes: teachingNotes(lesson),
       priorQuestions: starting ? lesson.steps.flatMap(page => page.question ? [page.question] : []) : undefined,
       previous: lesson.steps.slice(starting ? -5 : -2).map(({ title, board }) => ({ title, board })),
     }),
@@ -226,7 +245,13 @@ export async function teach(lesson: Lesson, action: Action, ctx: Context): Promi
     progressBeforeTurn: progressBeforeTurn(lesson, starting),
     action: action.type, question, answer, references: material.entries,
     voice: voice(ctx), preferences,
-  }, starting ? 2800 : 1800)
+  }
+  const data = await request(ctx.ports, 'main', tool, system, payload, starting ? 2800 : 1800, () => ({
+    ...payload, priorQuestions: payload.priorQuestions?.slice(-1), previous: payload.previous?.slice(-1),
+    references: material.strongestOnly(), preferences: undefined,
+    progressBeforeTurn: {...payload.progressBeforeTurn, attempts: payload.progressBeforeTurn.attempts.slice(-3),
+      totalRecords: payload.progressBeforeTurn.attempts.length},
+  }))
   const result = submitted ? choice(data.result, results, '作答判定') : 'non_answer'
   const attempts: Attempt[] = answer === undefined ? lesson.attempts : [
     ...lesson.attempts, { step, text: answer, hint: lesson.hint, result },
@@ -240,7 +265,8 @@ export async function teach(lesson: Lesson, action: Action, ctx: Context): Promi
     }
     if (freshTransfer) {
       pages.push({
-        stage: stageIndex, title: '上一题', mood: 'encouraging', say: '这道题在提示后答对了。',
+        stage: stageIndex, title: '上一题', mood: 'encouraging',
+        say: usedCalculator ? '这道题借助计算工具答对了。' : '这道题在提示后答对了。',
         board: [{ kind: 'text', text: '你的作答：' + answer }], citations: [],
       })
     }
@@ -252,7 +278,10 @@ export async function teach(lesson: Lesson, action: Action, ctx: Context): Promi
       const anchor = material.localAnchor()
       if (anchor) pages[0].anchor = anchor
     }
-    if (result !== 'correct') pages[pages.length - 1].question = prose(data.question, '练习题')
+    if (result !== 'correct') {
+      pages[pages.length - 1].question = prose(data.question, '练习题')
+      if (usedCalculator) pages[pages.length - 1].mathHelp = true
+    }
   }
   const updated = { ...lesson, stage: stageIndex, steps: lesson.steps.concat(pages), attempts, sources }
   if (freshTransfer) return { ...updated, phase: 'answer', hint: 0 }

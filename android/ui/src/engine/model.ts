@@ -71,6 +71,36 @@ export function voice(ctx: Context) {
   return ctx.persona?.trim() || defaultPersona
 }
 
+export const contextCeiling = 500_000
+
+// Provider-independent estimate, not billing data. Include tool schemas, role
+// framing, the selected excerpts and a separate allowance for a local image ID.
+export function tokenBudget(input: ModelRequest) {
+  const bytes = new TextEncoder().encode(JSON.stringify(input)).length
+  const images = input.messages.filter(message => message.image).length
+  return Math.ceil(bytes / 3) + 128 + images * 4096 + (input.maxTokens ?? 4096)
+}
+
+export async function complete(ports: EnginePorts, input: ModelRequest, compact?: () => unknown) {
+  const limit = Math.min(contextCeiling, ports.contextTokens ?? contextCeiling)
+  let estimated = tokenBudget(input)
+  if (estimated > limit && compact) {
+    input = {...input, messages: [{role: 'user', text: JSON.stringify(compact())}]}
+    estimated = tokenBudget(input)
+    if (estimated <= limit) ports.onCompact?.()
+  }
+  if (estimated > limit) {
+    const reason = input.tool?.name === 'assess_lesson' ? '完整评课证据不能截断，未发起评课。' : '未发送本次请求。'
+    throw Error('连同输出预留约需 ' + estimated + ' token，超过设置的 ' + limit + '。' + reason +
+      '请检查「我的 → 课堂偏好」和模型支持的窗口。')
+  }
+  const reply = await ports.complete(input)
+  if (JSON.stringify(reply).length > (input.maxTokens ?? 4096) * 10) {
+    throw Error('模型回复异常过长，未采用这次结果。')
+  }
+  return reply
+}
+
 export async function request(
   ports: EnginePorts,
   slot: ModelRequest['slot'],
@@ -78,14 +108,15 @@ export async function request(
   system: string,
   payload: unknown,
   maxTokens: number,
+  compact?: () => unknown,
 ) {
-  const reply = await ports.complete({
+  const reply = await complete(ports, {
     slot,
     system: system + '\n只调用一次指定工具，所有内容写入参数，不输出自由正文。',
     messages: [{ role: 'user', text: JSON.stringify(payload) }],
     tool,
     maxTokens,
-  })
+  }, compact)
   if (reply.call?.name !== tool.name) {
     throw Error('模型没有按要求调用 ' + tool.name + '。请检查当前模型是否支持强制工具调用。')
   }

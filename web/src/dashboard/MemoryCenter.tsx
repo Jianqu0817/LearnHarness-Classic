@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowRight, BrainCircuit, BookCheck, Compass, GitFork, Layers3, List, Pencil, Pin, PinOff, Trash2, UserRound } from 'lucide-react'
+import { ArrowRight, BrainCircuit, BookCheck, Compass, GitFork, Layers3, List, Pencil, Pin, PinOff, Search, Trash2, UserRound } from 'lucide-react'
 import { SelectionPill } from '../theme/MotionShell'
 import { KnowledgeGraphCanvas } from './KnowledgeGraphCanvas'
 import { submitTextarea } from '../app/shortcuts'
-import { deleteInsight, demoMemory, formatReviewDate, getMemory, insightLabels, masteryLabels, updateInsight } from './memory'
-import type { Insight, KnowledgeConcept, LearnerMemory } from './memory'
+import { deleteInsight, demoMemory, formatReviewDate, getMemory, insightLabels, masteryLabels, searchLessons, updateInsight } from './memory'
+import type { Insight, KnowledgeConcept, LearnerMemory, LessonMatch } from './memory'
 import './dashboard.css'
 
 const layers = [
@@ -12,6 +12,7 @@ const layers = [
   { id: 'knowledge', title: '知识掌握', description: '掌握进度与依据', icon: BookCheck },
   { id: 'graph', title: '知识关联', description: '跨课知识点与推理', icon: GitFork },
   { id: 'insights', title: '学习习惯', description: '查看和修正 AI 对你的了解', icon: BrainCircuit },
+  { id: 'history', title: '查找往课', description: '从概念回到原话', icon: Search },
 ] as const
 
 type Layer = typeof layers[number]['id']
@@ -498,6 +499,54 @@ function InsightView({ insights, learnerId, isDemo, onUpdate }: {
   )
 }
 
+function LessonSearch({learnerId, onOpenSession}: {learnerId: string; onOpenSession?: (id: string) => void}) {
+  const [query, setQuery] = useState('')
+  const [matches, setMatches] = useState<LessonMatch[] | null>(null)
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+
+  async function search() {
+    if (pending || !query.trim()) return
+    setPending(true)
+    setError('')
+    try {
+      setMatches((await searchLessons(learnerId, query.trim())).matches)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '暂时无法读取往课。')
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return <>
+    <form className="study-inline lesson-search" role="search" onSubmit={e => { e.preventDefault(); void search() }}>
+      <label className="study-field">
+        <input type="search" aria-label="查找往课" maxLength={240} placeholder="输入概念或记得的一句话"
+          value={query} disabled={pending} onChange={e => { setQuery(e.target.value); setMatches(null); setError('') }} />
+      </label>
+      <button type="submit" className="study-btn study-primary" disabled={pending || !query.trim()}>
+        <Search aria-hidden="true"/>{pending ? '查找中…' : '查找'}
+      </button>
+    </form>
+    {error ? <p className="study-error" role="alert">{error}</p> :
+      <p className="study-muted" role="status">{matches === null
+        ? '只查本机课堂记录、知识关联和作答依据，不调用模型。'
+        : matches.length ? `找到 ${matches.length} 节相关课堂` : '没找到相关记录，试试换个说法。'}</p>}
+    {!!matches?.length && <ul className="study-list">
+      {matches.map(hit => <li className="study-row" key={hit.message_id}>
+        <div className="study-row-header">
+          <h3>{hit.topic}</h3>
+          {onOpenSession && <button className="study-btn" type="button" onClick={() => onOpenSession(hit.session_id)}>
+            回到课堂 <ArrowRight aria-hidden="true"/>
+          </button>}
+        </div>
+        <p className="study-muted">{new Date(hit.created_at).toLocaleDateString()} · {hit.reason}</p>
+        <blockquote>{hit.role === 'user' ? '我' : '老师'}：{hit.excerpt}</blockquote>
+      </li>)}
+    </ul>}
+  </>
+}
+
 export function MemoryCenter({ learnerId, isDemo, onOpenSession, onEditProfile, profileVersion = 0 }: {
   learnerId: string
   isDemo: boolean
@@ -556,7 +605,7 @@ export function MemoryCenter({ learnerId, isDemo, onOpenSession, onEditProfile, 
       ) : !memory ? <p className="study-empty" role="status">正在加载学习记忆…</p> : (
         <>
           <div className="study-layers" role="group" aria-label="记忆层级">
-            {layers.map(({ id, title, description, icon: Icon }) => (
+            {layers.filter(item => !isDemo || item.id !== 'history').map(({ id, title, description, icon: Icon }) => (
               <button key={id} type="button" aria-pressed={layer === id} aria-controls="memory-layer" onClick={() => setLayer(id)}>
                 {layer === id && <SelectionPill layoutId="memory-layer-pill" />}
                 <span className="study-layer-marker"><Icon aria-hidden="true" /></span>
@@ -570,6 +619,7 @@ export function MemoryCenter({ learnerId, isDemo, onOpenSession, onEditProfile, 
               {layer === 'profile' && <ProfileView memory={memory} isDemo={isDemo} onEditProfile={onEditProfile} onOpenLayer={openLayerFromProfile} />}
               {layer === 'knowledge' && <KnowledgeView memory={memory} />}
               {layer === 'graph' && <GraphView graph={memory.proposition_graph} onOpenSession={onOpenSession} />}
+              {layer === 'history' && !isDemo && <LessonSearch learnerId={learnerId} onOpenSession={onOpenSession}/>}
               {layer === 'insights' && <InsightView insights={memory.user_insights} key={learnerId} learnerId={learnerId} isDemo={isDemo} onUpdate={next => {
                 setMemory(previous => previous && { ...previous, user_insights: next(previous.user_insights) })
               }} />}

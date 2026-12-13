@@ -70,6 +70,22 @@ export function getMemory(learnerId: string, signal: AbortSignal) {
   return request<LearnerMemory>(learnerPath(learnerId) + '/memory', { signal })
 }
 
+export interface LessonMatch {
+  session_id: string
+  message_id: string
+  topic: string
+  excerpt: string
+  role: 'user' | 'assistant'
+  reason: string
+  created_at: string
+}
+
+export function searchLessons(learnerId: string, query: string) {
+  return request<{matches: LessonMatch[]}>(learnerPath(learnerId) + '/history/search', {
+    method: 'POST', body: JSON.stringify({query}),
+  })
+}
+
 export function updateInsight(learnerId: string, insightId: string, patch: { summary?: string; pinned?: boolean }) {
   return request<{ insight: Insight }>(
     learnerPath(learnerId) + '/memory/insights/' + encodeURIComponent(insightId),

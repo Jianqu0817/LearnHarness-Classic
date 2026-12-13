@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import {contextCeiling, tokenBudget} from '../src/engine/model.ts'
 import {
   plan, teach, assess, emptyProfile, applyReport, review, chat, describeImage,
 } from '../src/engine/index.ts'
@@ -49,6 +50,45 @@ function simulate(...outputs) {
   }
   return { requests, searches, ports, profile: emptyProfile() }
 }
+
+test('按可用窗口精简远端资料，保留原始记录；评课超限时不裁证据、不发请求', async () => {
+  assert.equal(contextCeiling, 500_000)
+  const ctx = simulate(goals, goals)
+  const excerpt = '此前无关。'.repeat(320) + '等差数列按首尾配对。' + '后续推导。'.repeat(120)
+  ctx.hits = Array.from({length: 4}, (_, i) => ({title: '来源', url: 'https://example.org/' + i, excerpt, kind: 'full'}))
+  const long = await plan({topic}, ctx)
+  assert.equal(long.sources[0].excerpt, excerpt)
+  assert.match(ctx.requests[0].messages[0].text, /按首尾配对/)
+  ctx.ports.contextTokens = tokenBudget(ctx.requests[0]) - 1000
+  let compacted = false
+  ctx.ports.onCompact = () => { compacted = true }
+  await plan({topic}, ctx)
+  assert.ok(compacted)
+  assert.equal(JSON.parse(ctx.requests[1].messages[0].text).references.length, 1)
+  assert.ok(tokenBudget(ctx.requests[1]) <= ctx.ports.contextTokens)
+  const {lesson} = await toTransfer()
+  ctx.ports.contextTokens = 2100
+  await assert.rejects(assess(lesson, ctx), /完整评课证据/)
+  assert.equal(ctx.requests.length, 2)
+})
+
+test('旧课可按阶段概念召回，临时课不读取；使用计算辅助不能变成独立迁移', async () => {
+  const {lesson, ctx} = await toTransfer()
+  assert.equal(JSON.parse(ctx.requests.at(-1).messages[0].text).teachingNotes[0].step, 0)
+  const submitted = await teach(lesson, {type:'answer', text:solution}, simulate(correct))
+  const rated = await assess(submitted, simulate(evaluation))
+  const next = simulate(goals, goals)
+  next.profile = applyReport(emptyProfile(), rated)
+  next.history = [rated]
+  await plan({topic:'为什么首尾和相同？'}, next)
+  assert.equal(JSON.parse(next.requests[0].messages[0].text).memory.recent[0].evidence.quote, solution)
+  await plan({topic:'为什么首尾和相同？', temporary:true}, next)
+  assert.equal(JSON.parse(next.requests[1].messages[0].text).memory, undefined)
+  lesson.steps.at(-1).mathHelp = true
+  const assisted = await teach(lesson, {type:'answer', text:solution}, simulate({...correct, question:'不同条件的新题'}))
+  assert.equal(assisted.phase, 'answer')
+  assert.equal((await assess(assisted, simulate(evaluation))).report.status, 'tentative')
+})
 
 async function toTransfer(options = {}, input = {}) {
   const ctx = simulate(
