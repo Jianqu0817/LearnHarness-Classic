@@ -22,7 +22,7 @@ from .models.export_schemas import export_all_schemas
 from .models.lesson_blueprint import ControlMode, ScenarioType, TargetDepth
 from .models.session import SessionState
 from .providers.base import ProviderConfigError
-from .runtime import LearningHarnessRuntime, LessonProgressError, SessionNotFoundError
+from .runtime import LearningHarnessRuntime, LessonProgressError, SessionBusyError, SessionNotFoundError
 
 app = typer.Typer(name="learnharness", help="EducationSys_withAI Learning Harness CLI")
 console = Console()
@@ -256,7 +256,9 @@ async def _run_interactive_chat(
                     f"Topic: {bp.topic}\n"
                     f"Mode: {s.control_mode} | Stage [{s.current_stage_index + 1}/{len(bp.stages)}]: {sanitize_user_text(bp.stages[s.current_stage_index].title)}\n"
                     f"Hint level: {s.hint_level} | Failures: {s.consecutive_failures}\n"
-                    f"Tokens: {usage['total_tokens']} ({usage['call_count']} calls)",
+                    f"Tokens: {usage['total_tokens']} ({usage['call_count']} calls)\n"
+                    f"其中历史压缩：{usage['compaction']['total_tokens']} tokens，"
+                    f"估算 ${usage['compaction']['estimated_cost_usd']:.6f}",
                     title="Session Status",
                 )
             )
@@ -305,8 +307,13 @@ async def _run_interactive_chat(
             console.print("学习记忆已更新。" if res_m and res_m.status == "completed" else "学习记忆未更新。")
             continue
         if text == "/compact":
-            cid = await runtime.force_compact(current_sid)
-            console.print(f"[green]Compaction 完成：{cid}[/green]" if cid else "[yellow]当前历史较短，无需压缩。[/yellow]")
+            try:
+                cid = await runtime.force_compact(current_sid)
+            except (SessionBusyError, ProviderConfigError) as exc:
+                console.print(str(exc), markup=False)
+                continue
+            console.print(f"[green]压缩完成：{cid}[/green]" if cid else
+                          "[yellow]历史较短或未生成完整摘要，保留原上下文。[/yellow]")
             continue
         if text.startswith("/mode "):
             mode_val = text.split(maxsplit=1)[1].strip()

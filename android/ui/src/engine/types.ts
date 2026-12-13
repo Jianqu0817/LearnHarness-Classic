@@ -15,6 +15,8 @@ export interface Context {
   selectedPage?: Pick<Page, 'id' | 'page'>
   hits?: SearchHit[] // explicit lookup result for this lesson, [] means no matches
   profile?: Profile
+  history?: Lesson[]
+  parentId?: string
   sideMessages?: Message[] // local copy detection only, not sent to the grader
   persona?: string
   search?: boolean
@@ -56,6 +58,7 @@ export interface Step {
   citations: Citation[]
   anchor?: Citation // on-device excerpt, never attributed to the teacher
   question?: string
+  mathHelp?: boolean
 }
 
 export type Action =

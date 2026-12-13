@@ -50,7 +50,7 @@ export function findEvidence(lesson: Lesson, step: unknown, quote: unknown): (Ev
 export function independentTransfer(lesson: Lesson, attempt: Attempt) {
   const page = lesson.steps[attempt.step]
   if (!page.question || lesson.stages[page.stage].kind !== 'transfer') return false
-  if (attempt.hint || attempt.result !== 'correct') return false
+  if (page.mathHelp || attempt.hint || attempt.result !== 'correct') return false
   const before = lesson.steps.slice(0, attempt.step)
   if (repeatsTeacher(page.question, before) || repeatsTeacher(attempt.text, [...before, page])) return false
   return !lesson.attempts.some(previous => previous.step < attempt.step && compact(previous.text) === compact(attempt.text))

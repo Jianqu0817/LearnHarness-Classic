@@ -8,10 +8,10 @@ import sys
 from collections.abc import Sequence
 from hashlib import sha256
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 from urllib.parse import urlsplit
 
-from pydantic import Field, PrivateAttr, SecretStr
+from pydantic import AfterValidator, Field, PrivateAttr, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic_settings.sources import ENV_FILE_SENTINEL
 
@@ -64,6 +64,15 @@ def default_dotenv_path(data_dir: Path) -> Path:
     return cwd_env if cwd_env.is_file() else Path(__file__).resolve().parents[3] / ".env"
 
 
+def _check_window(value: int) -> int:
+    if value and not 4096 <= value <= 10_000_000:
+        raise ValueError("模型总窗口需为 4096–10000000，填 0 表示自动。")
+    return value
+
+
+ContextWindow = Annotated[int, AfterValidator(_check_window)]
+
+
 class HarnessSettings(BaseSettings):
     """Loads configuration from environment / .env without leaking secrets."""
 
@@ -73,6 +82,7 @@ class HarnessSettings(BaseSettings):
     llm_base_url: str = ""
     llm_api_key: SecretStr = Field(default=SecretStr(""), repr=False, exclude=True)
     llm_model: str = "gpt-4o-mini"
+    llm_context_window: ContextWindow = 0
     llm_strong_model: str = ""
     llm_cheap_model: str = ""
     llm_vision_model: str = ""
@@ -145,7 +155,9 @@ class ProviderRegistry:
                 )
             else:
                 self._clients[cache_key] = provider_class(api_key=key, base_url=endpoint)
-        return self._clients[cache_key]
+        client = self._clients[cache_key]
+        client.context_window = self.settings.llm_context_window
+        return client
 
     def estimate_cost_usd(self, model_name: str, prompt_tokens: int, completion_tokens: int) -> float:
         """Estimate uncached text usage at the configured input and output rates."""
@@ -172,6 +184,7 @@ class ProviderRegistry:
 
     def get_provider(self, slot: ModelSlot = ModelSlot.STRONG) -> tuple[LLMProvider, str]:
         if self.force_fake:
+            self._fake.context_window = self.settings.llm_context_window
             return self._fake, f"fake-{slot.value}"
 
         return self._provider_for(self.resolve_model_name(slot))

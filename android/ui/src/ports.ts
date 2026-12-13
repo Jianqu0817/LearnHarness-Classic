@@ -21,6 +21,8 @@ export interface SearchHit {
 }
 
 export interface EnginePorts {
+  contextTokens?: number
+  onCompact?: () => void
   complete(request: ModelRequest): Promise<ModelReply>
   search(query: string): Promise<SearchHit[]>
 }

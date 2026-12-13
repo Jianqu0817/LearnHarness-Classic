@@ -20,6 +20,10 @@ $env:LH_ENABLE_WEB_RESEARCH = "false"
 
 主模型用于实时执教；设置 `LLM_STRONG_MODEL` 可为备课和评估单独选模型。`LLM_CHEAP_MODEL` 用于侧边答疑、记忆提炼、压缩和联网搜索词生成。廉价或视觉槽位未填时回用主模型；`LLM_VISION_MODEL` 是预留槽位，课堂当前走文字和工具调用。OpenAI 兼容接入要支持流式 Chat Completions（代码会发出 `stream_options.include_usage`），授课与练习还依赖 function tools；仅验证纯文本能聊，不能确认工具链能用。
 
+**长课的上下文预算。** 自动压缩阈值为 500,000 token。模型窗口较小时，扣除系统提示、资料、工具定义和输出预留后，会按剩余空间提前压缩。可在「设置 → 模型与 API → 模型总窗口」填写实际总量，或设置 `LLM_CONTEXT_WINDOW`。留空或 0 使用内置估算；自定义服务和多个槽位共用时，建议填最小可用窗口。这里的估算不代表实际账单。
+
+已读的长工具结果只带摘录和定位，查证时重新取原文。经济模型汇总的是已讲内容、学生思路、未解问题和后续约束；空摘要或截断不会推进压缩位置。评估仍用原始作答，不用摘要替代证据。
+
 ## 从访谈、授课到复习
 
 - **直接开一节课。** 运行 `& $lh chat --fake --topic "缩放点积注意力" --scenario paper`，或从 Web 表单、`POST /api/sessions` 直接建课。终端的 `--file <路径>` 或课中的 `/attach <路径>` 可挂 PDF、Markdown、TXT；扫描版 PDF 需先取得可复制的文字。输入问题或答案继续课堂，`/sessions` 查找会话，`/resume <session_id>` 切换；重开终端可用 `chat --resume <session_id>`，保持原数据目录与运行模式。
@@ -76,7 +80,7 @@ $jobs.memory_job.status
 - **课程计划与间隔。** `CoursePlan` 可按 `rolling_single` 逐节追加，或用 `multi_lesson_syllabus` 固定 3–5 个里程碑；每节仍单独编译 `LessonBlueprint`。同一计划至多一条生效的改课指令，带目标角色、触发条件、验收标准；下一课按角色接收，评估核对效果，新指令替换旧指令。调度采用简化 SM-2：有效通过按 1 → 3 → 7 → 21 天推进，确认答错或出现误区重排到 1 天；已记过的同一检索不会再次延长间隔。开场回忆只更新间隔，掌握状态仍走 P2。
 - **练习协议。** [`practitioner.py`](../src/agents/practitioner.py) 每阶段只接受指定的结构化动作。公开 `problem` 只有 `problem_id`、`prompt`；考点、评分准则和参考解法存在服务端 `PracticeProblem`，结题通过才按证据门控写入掌握，结题后在回复中展示解法。
 - **四层记忆。** L1 保存画像、节奏与认知风格，L2 保存概念状态、误区和证据，L3 保存命题与推理链，L4 保存带引文的用户理解。终端用 `/memory` 查看，用 `/memory-edit <id> <文本>`、`/memory-del <id>` 管理 L4；记忆 API 还支持新增和置顶。传给模型的是按当前主题和置顶项选取的短摘要，不是整份档案；L3 命题不是 L2 掌握证据。
-- **本机覆写与费用。** 将 `skills/` 对应 Markdown 复制为 `<LH_DATA_DIR>/prompts/<同名文件>` 可就地热改角色 Prompt；访谈提示词在 [`intake.py`](../src/agents/intake.py)。本机同源 `/api/settings` 可热改模型槽位和密钥（写当前目录的 `.env`），密钥字段只返回是否已配置；主题、缩放和默认角色等界面偏好写 `<LH_DATA_DIR>/settings.json`。手改模型 `.env` 后重启服务生效。用量看会话详情的 `usage`，终端 `/status` 查看 Token 数；`estimated_cost_usd` 按模型名和每百万输入/输出 Token 费率估算，可用 `LH_MODEL_PRICES_USD_PER_MTOK` 的 JSON 映射覆盖。费率表没有对应模型时估算记 0，离线数据为模拟值，取材搜索词和压缩等路径未全部入账；实际费用以服务商账单为准。
+- **本机覆写与费用。** 将 `skills/` 对应 Markdown 复制为 `<LH_DATA_DIR>/prompts/<同名文件>` 可就地热改角色 Prompt；访谈提示词在 [`intake.py`](../src/agents/intake.py)。本机同源 `/api/settings` 可热改模型槽位和密钥（写当前目录的 `.env`），密钥字段只返回是否已配置；主题、缩放和默认角色等界面偏好写 `<LH_DATA_DIR>/settings.json`。手改模型 `.env` 后重启服务生效。会话详情的 `usage` 包含压缩请求，`usage.compaction` 单列这部分用量，终端可用 `/status` 查看。`estimated_cost_usd` 按模型名和每百万输入/输出 Token 费率估算，可用 `LH_MODEL_PRICES_USD_PER_MTOK` 的 JSON 映射覆盖。费率表没有对应模型时估算记 0，离线数据为模拟值，取材搜索词等路径未全部入账；实际费用以服务商账单为准。
 - **课程取材。** 联网入口是访谈同意后备课、`/research` 或 API 显式请求，以及老师的 `research_topic` 工具。访谈不因缺附件自动联网；需联网时 `prepare` 先取资料再编译。按用户材料 Tier 1、内部知识库 Tier 2、公网来源 Tier 3 使用信源。用户上传的论文与联网检索的同名摘要分开标注。搜索走 arXiv、OpenAlex 与网页检索；网页路由可配 Tavily、Brave、SearXNG，否则用 DDGS，资料保留来源、日期与锚点。论文只取索引摘要，网页保留可读摘录；没有可用资料时报告失败。**`--fake` 只替换模型**：即使没有搜索密钥，显式取材仍可能访问公网；严格离线应设置 `LH_ENABLE_WEB_RESEARCH=false`。
 
 ## 导出契约与回归

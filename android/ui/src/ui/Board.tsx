@@ -95,5 +95,6 @@ export function Board({courseId, step, hideQuestion}: {courseId: string; step: S
     })}
     {step.citations.map((cite, i) => <SourceCard key={i} cite={cite} courseId={courseId}/>)}
     {!hideQuestion && step.question && <Question text={step.question}/>}
+    {step.mathHelp && <small>本题使用过本机计算工具</small>}
   </>
 }

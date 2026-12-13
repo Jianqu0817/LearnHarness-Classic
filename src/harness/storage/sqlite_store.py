@@ -1195,9 +1195,12 @@ class SQLiteStore:
             ).fetchone()
             return SessionState.model_validate_json(row["data_json"]) if row else None
 
-    def list_sessions(self) -> list[SessionState]:
+    def list_sessions(self, *, learner_id: str | None = None) -> list[SessionState]:
         with self._conn() as conn:
-            rows = conn.execute("SELECT data_json FROM sessions ORDER BY updated_at DESC").fetchall()
+            rows = conn.execute(
+                "SELECT data_json FROM sessions WHERE (? IS NULL OR learner_id = ?) ORDER BY updated_at DESC",
+                (learner_id, learner_id),
+            ).fetchall()
             return [SessionState.model_validate_json(r["data_json"]) for r in rows]
 
     def list_recent_learner_topics(
@@ -1466,12 +1469,18 @@ class SQLiteStore:
                 (session_id,),
             ).fetchall()
         records = [UsageRecord.model_validate_json(r["data_json"]) for r in rows]
+        compactions = [r for r in records if r.agent_name == "compaction"]
         return {
             "call_count": len(records),
             "prompt_tokens": sum(r.prompt_tokens for r in records),
             "completion_tokens": sum(r.completion_tokens for r in records),
             "total_tokens": sum(r.total_tokens for r in records),
             "estimated_cost_usd": round(sum(r.estimated_cost_usd for r in records), 6),
+            "compaction": {
+                "call_count": len(compactions),
+                "total_tokens": sum(r.total_tokens for r in compactions),
+                "estimated_cost_usd": round(sum(r.estimated_cost_usd for r in compactions), 6),
+            },
         }
 
     def save_source_document(self, doc_id: str, title: str, source_path: str | None, tier: str, chunk_count: int, data_json: str) -> None:

@@ -286,6 +286,7 @@ export class School {
       await this.flush()
       this.active()
       const value = await describeImage(key, {
+        contextTokens: this.data.prefs.contextTokens,
         complete: payload => this.phone('model.complete', payload, chunk => {
           part += chunk
           if (Date.now() - last > 600) saveDraft()
@@ -305,7 +306,7 @@ export class School {
     return this.run('小Z 正在回复…', async () => {
       const answer = await chat(messages, {
         persona: personaText(persona), search: false,
-        ports: {complete: args => this.phone('model.complete', args), search: async () => []},
+        ports: {contextTokens: this.data.prefs.contextTokens, complete: args => this.phone('model.complete', args), search: async () => []},
       })
       accept(answer)
     }, true)

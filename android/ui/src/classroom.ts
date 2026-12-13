@@ -16,6 +16,7 @@ function partialText(request: ModelRequest, buffer: string) {
   for (const match of buffer.matchAll(fields)) {
     try { pieces.push(JSON.parse('"' + match[2] + '"')) } catch { /* unfinished escape */ }
   }
+  // Display-only preview cap in characters; not the model's history budget.
   return pieces.join('\n').slice(-6000)
 }
 
@@ -149,6 +150,16 @@ export class Classroom {
     void this.app.phone('quiet', null)
     this.app.checkpoint()
   }
+  markMathHelp(id: string) {
+    const {ended, lesson} = this.app.course(id)
+    if (ended || lesson?.phase !== 'answer') return
+    const last = lesson.steps.length - 1
+    if (lesson.steps[last].mathHelp) return
+    const steps = lesson.steps.slice()
+    steps[last] = {...steps[last], mathHelp: true}
+    this.app.amend(id, {lesson: {...lesson, steps}})
+    this.app.checkpoint()
+  }
   async skip(c: Course) {
     if (!c.lesson || this.app.state.busy || c.lesson.phase !== 'answer') return
     const lesson = await teach(c.lesson, {type: 'skip'}, this.context(c))
@@ -174,6 +185,8 @@ export class Classroom {
       sideMessages: c.threads.flatMap(t => t.messages),
       persona: personaText(app.data.prefs.persona), search: c.online, hits: selected.length ? selected : undefined,
       ports: {
+        contextTokens: app.data.prefs.contextTokens,
+        onCompact: () => app.notice('已按窗口精简本次请求，课堂原记录不变。'),
         complete: async request => {
           app.active()
           let buffer = ''
@@ -189,7 +202,7 @@ export class Classroom {
           }
           try {
             return await app.phone('model.complete', request, part => {
-              buffer += part
+              if (buffer.length < (request.maxTokens ?? 4096) * 10) buffer += part
               if (Date.now() - last >= 600) { last = Date.now(); record() }
             })
           } finally { if (buffer) record() }
@@ -248,6 +261,10 @@ export class Classroom {
     app.progress(jobLabel(job) + '…')
     if (job.kind === 'prepare') {
       if (lesson) throw Error('本课已有课纲。')
+      if (!course.input.temporary) {
+        ctx.parentId = course.parentId
+        ctx.history = app.data.courses.flatMap(c => c.lesson?.report && !c.input.temporary ? [c.lesson] : [])
+      }
       const planned = await plan(course.input, ctx)
       app.amend(id, {lesson: {...planned, id}, job: undefined})
       // If interrupted after planning, retry only the first teaching batch.

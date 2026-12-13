@@ -7,6 +7,7 @@ import {fresh, type Preferences} from './library.ts'
 import {systemDark} from './phone.ts'
 import {SPRING_SNAPPY} from './ui/Motion.tsx'
 import type {Message} from './engine/index.ts'
+import {contextCeiling} from './engine/model.ts'
 import './styles/settings.css'
 
 const palettes: Preferences['palette'][] = ['雾蓝', '松石', '琥珀', '鸢尾', '蔷薇']
@@ -26,6 +27,27 @@ const animations = [
   {value: 'static', label: '静态'},
 ] as const
 const tones = ['自然', '温柔', '严格', '直截了当', '爱吐槽']
+
+function ContextWindow() {
+  const app = useSchool()
+  const current = app.data.prefs.contextTokens ?? contextCeiling
+  const [draft, setDraft] = useState(String(current))
+  const tokens = Number(draft)
+  const valid = Number.isInteger(tokens) && tokens > 0 && tokens <= contextCeiling
+  return <div className="stack tight">
+    <label htmlFor="context-window">模型上下文窗口（token）</label>
+    <div className="line">
+      <input className="grow" id="context-window" inputMode="numeric" value={draft}
+        onChange={event => setDraft(event.target.value)}/>
+      <Button className="small" disabled={!valid || current === tokens} onClick={() => {
+        app.settings({contextTokens: tokens})
+        app.notice('已更新，从下一次请求起生效。')
+      }}>应用</Button>
+    </div>
+    <p className="sub">{valid ? '按所用模型中最小的窗口填写。最多 500000，估算时已预留回复空间。'
+      : '请输入 1 到 500000 之间的整数。'}</p>
+  </div>
+}
 
 export function Settings() {
   const app = useSchool()
@@ -66,6 +88,7 @@ export function Settings() {
 
       <section className="glass stack settings-panel">
         <h3><SlidersHorizontal size={19}/>课堂偏好</h3>
+        <ContextWindow/>
         <div className="stack tight">
           <h4>下课评估</h4>
           <Segmented id="settings-grading" label="下课评估" value={prefs.grading} options={gradingModes}
@@ -84,7 +107,7 @@ export function Settings() {
       </section>
 
       <div className="settings-about">
-        <Fold title="LearnHarness · Android 0.1.0">
+        <Fold title="LearnHarness · Android 0.1.1">
           <p className="sub">手机独立课堂 · Android 10+。动态小Z 使用 LangCore 渲染与 Nemuri 素材。</p>
           <p><External url="https://github.com/Jianqu0817/LearnHarness-Classic">在 GitHub 查看 Classic 项目</External></p>
         </Fold>
